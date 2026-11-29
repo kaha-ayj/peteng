@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+import '../pages/api_config.dart';
+
 /// Error yang pesannya aman ditampilkan langsung ke pengguna.
 class RouteException implements Exception {
   RouteException(this.message);
@@ -170,15 +172,16 @@ class RouteOption {
 }
 
 class RouteApi {
-  // Ganti jika IP laptop berubah.
+  // Alamat backend diambil dari kApiBaseUrl (api_config.dart) supaya semua
+  // fitur memakai satu sumber alamat. Bisa dioverride lewat:
+  // flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8080/api
   // Emulator Android biasanya menggunakan 10.0.2.2.
-  static const String baseUrl = 'http://192.168.0.103:8080/api/navigasi';
 
   static Future<List<RouteOption>> cari({
     required LatLng asal,
     required LatLng tujuan,
   }) async {
-    final uri = Uri.parse('$baseUrl/rute').replace(
+    final uri = Uri.parse('$kApiBaseUrl/navigasi/rute').replace(
       queryParameters: {
         'start_lat': '${asal.latitude}',
         'start_lon': '${asal.longitude}',

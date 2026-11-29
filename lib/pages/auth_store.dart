@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api_config.dart';
+
 class AppUser {
   final int idWarga;
   final String nama;
@@ -48,9 +50,9 @@ class AuthStore {
 
   static final AuthStore instance = AuthStore._();
 
-  // Android Emulator
-  static const String _baseUrl =
-      'http://127.0.0.1:8080/api/warga';
+  // Alamat backend diambil dari kApiBaseUrl supaya konsisten dengan fitur lain.
+  // Jangan pakai 127.0.0.1/localhost: di HP itu menunjuk ke HP sendiri.
+  static const String _baseUrl = '$kApiBaseUrl/warga';
 
   static const String _tokenKey = 'jwt_token';
   static const String _userKey = 'app_user';
