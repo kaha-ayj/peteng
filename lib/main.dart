@@ -1,3 +1,4 @@
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
 import 'pages/splash_screen.dart';
@@ -8,10 +9,17 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppThemeController.instance.load();
   await PushNotifikasi.init();
+
+  // Handler background harus didaftarkan sebelum runApp. Notifikasi dengan
+  // payload `notification` tetap tampil otomatis; handler hanya menyimpan
+  // riwayat agar lonceng di Home punya data.
+  try {
+    FirebaseMessaging.onBackgroundMessage(PushNotifikasi.pesanLatarBelakang);
+  } catch (e) {
+    debugPrint('PushNotifikasi: gagal mendaftarkan handler background ($e)');
+  }
+
   runApp(const PetengApp());
-  WidgetsBinding.instance.addPostFrameCallback(
-    (_) => PushNotifikasi.bukaTertunda(),
-  );
 }
 
 class PetengApp extends StatelessWidget {

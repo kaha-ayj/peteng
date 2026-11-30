@@ -6,12 +6,16 @@ import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:peteng/services/auth_api.dart';
 import 'package:peteng/services/route_api.dart';
+import 'package:peteng/services/notifikasi_store.dart';
+import 'package:peteng/services/push_notifikasi.dart';
 import 'package:peteng/theme/app_theme.dart';
 import 'profile_page.dart';
 import 'place_search.dart';
 import 'peta_rute.dart';
 import 'article_page.dart';
 import 'lapor.dart';
+import 'laporan_saya_page.dart';
+import 'notifikasi_page.dart';
 
 // Supaya file lain yang mengimpor `home.dart` tetap mendapat AppColors.
 export 'package:peteng/theme/app_theme.dart' show AppColors, AppThemeController;
@@ -26,14 +30,37 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with WidgetsBindingObserver {
   int _navIndex = 0;
   String _firstName = 'Rei';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadUserName();
+
+    // Konsumsi deep-link notifikasi setelah Home (login) siap, bukan saat
+    // Splash/Landing. Muat juga badge notifikasi yang belum dibaca.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      NotifikasiStore.muat();
+      PushNotifikasi.bukaTertunda();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      NotifikasiStore.muat();
+      PushNotifikasi.bukaTertunda();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _loadUserName() async {
@@ -247,30 +274,51 @@ class _ActionPill extends StatelessWidget {
           ),
         ],
       ),
-      child: Row(
-        children: [
-          _PillIcon(icon: Icons.checklist_outlined, onTap: () {}),
-          const SizedBox(width: 2),
-          _PillIcon(icon: Icons.notifications_none_outlined, onTap: () {}),
-          const SizedBox(width: 2),
-          _PillIcon(
-            icon: Icons.person_outline,
-            onTap: () {
-              Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => const ProfilePage()));
-            },
-          ),
-        ],
+      child: ValueListenableBuilder<int>(
+        valueListenable: NotifikasiStore.belumDibaca,
+        builder: (context, unread, _) {
+          return Row(
+            children: [
+              _PillIcon(
+                icon: Icons.checklist_outlined,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const LaporanSayaPage()),
+                  );
+                },
+              ),
+              const SizedBox(width: 2),
+              _PillIcon(
+                icon: Icons.notifications_none_outlined,
+                badge: unread,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const NotifikasiPage()),
+                  );
+                },
+              ),
+              const SizedBox(width: 2),
+              _PillIcon(
+                icon: Icons.person_outline,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const ProfilePage()),
+                  );
+                },
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
 class _PillIcon extends StatelessWidget {
-  const _PillIcon({required this.icon, required this.onTap});
+  const _PillIcon({required this.icon, required this.onTap, this.badge = 0});
   final IconData icon;
   final VoidCallback onTap;
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
@@ -281,7 +329,37 @@ class _PillIcon extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(6),
-          child: Icon(icon, size: 19, color: Colors.white),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Icon(icon, size: 19, color: Colors.white),
+              if (badge > 0)
+                Positioned(
+                  right: -5,
+                  top: -5,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD92745),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.white, width: 1),
+                    ),
+                    child: Text(
+                      badge > 9 ? '9+' : '$badge',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 8,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

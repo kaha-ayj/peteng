@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../pages/api_config.dart';
+import 'berita_api.dart' show LaporanWargaStore;
+import 'notifikasi_store.dart';
 import 'push_notifikasi.dart';
 
 /// Error auth yang pesannya aman ditampilkan langsung ke pengguna.
@@ -389,9 +391,15 @@ class AuthApi {
 
   static Future<void> logout() async {
     await PushNotifikasi.hapusToken();
+    PushNotifikasi.bersihkanAksiTertunda();
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_userKey);
+
+    // Jangan biarkan akun berikutnya di perangkat yang sama melihat laporan
+    // atau notifikasi milik akun sebelumnya.
+    await LaporanWargaStore.hapusSemua();
+    await NotifikasiStore.hapusSemua();
   }
 }

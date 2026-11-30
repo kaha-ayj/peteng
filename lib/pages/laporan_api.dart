@@ -111,6 +111,15 @@ class StatusLaporan {
     return url?.toString() ?? '';
   }
 
+  String get idArtikel => (laporan?['id_artikel'] ?? '').toString();
+
+  bool get sudahDipublikasikan {
+    final nilai = laporan?['sudah_dipublikasikan'];
+    if (nilai == true) return true;
+    if (nilai != null && nilai.toString().toLowerCase() == 'true') return true;
+    return idArtikel.isNotEmpty;
+  }
+
   String get updatedAt => (laporan?['updated_at'] ?? '').toString();
 
   bool get selesai =>

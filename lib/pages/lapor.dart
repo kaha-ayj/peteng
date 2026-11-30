@@ -1686,7 +1686,8 @@ class LaporanTerkirimPage extends StatefulWidget {
 
 enum _FaseLaporan { memvalidasi, berhasil, ditolak, gagal, status }
 
-class _LaporanTerkirimPageState extends State<LaporanTerkirimPage> {
+class _LaporanTerkirimPageState extends State<LaporanTerkirimPage>
+    with WidgetsBindingObserver {
   StatusLaporan? _status;
   Timer? _pollTimer;
   _FaseLaporan _fase = _FaseLaporan.memvalidasi;
@@ -1697,9 +1698,15 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _mulaiValidasi = DateTime.now();
     _refresh();
     _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _refresh());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
   }
 
   Future<void> _refresh() async {
@@ -1747,7 +1754,9 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage> {
       }
 
       if (_fase == _FaseLaporan.status &&
-          (status.selesai || status.ditolak || status.gagal)) {
+          (status.ditolak ||
+              status.gagal ||
+              (status.selesai && status.sudahDipublikasikan))) {
         _pollTimer?.cancel();
       }
     });
@@ -1763,6 +1772,11 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage> {
       catatan:
           status.analisisAi?['rekomendasi']?.toString() ??
           status.analisisAi?['ringkasan']?.toString(),
+      catatanPenanganan: status.catatanPenanganan,
+      kondisiPenerangan: status.kondisiPenerangan,
+      fotoBukti: status.fotoBukti,
+      idArtikel: status.idArtikel,
+      sudahDipublikasikan: status.sudahDipublikasikan,
     );
   }
 
@@ -1777,6 +1791,7 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     super.dispose();
   }
@@ -2294,6 +2309,121 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage> {
                 isi: _labelKondisi(s.kondisiPenerangan),
               ),
             ],
+            if (s.sudahDipublikasikan) ...[
+              const SizedBox(height: 18),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E8E6B).withValues(alpha: .08),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: const Color(0xFF1E8E6B).withValues(alpha: .25),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.article_outlined,
+                      size: 18,
+                      color: Color(0xFF1E8E6B),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Artikel perbaikan sudah terbit',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF1E8E6B),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Semua warga bisa membaca artikel perbaikan '
+                            'laporan ini di tab Artikel.',
+                            style: GoogleFonts.poppins(
+                              fontSize: 11,
+                              color: AppColors.ink,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const ArticlePage()),
+                    );
+                  },
+                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                  label: Text(
+                    'Lihat artikel perbaikan',
+                    style: GoogleFonts.poppins(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF1E8E6B),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ),
+            ] else if (s.selesai) ...[
+              const SizedBox(height: 18),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFC27605).withValues(alpha: .08),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: const Color(0xFFC27605).withValues(alpha: .25),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.publish_outlined,
+                      size: 18,
+                      color: Color(0xFFC27605),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Perbaikan selesai. Menunggu Dishub menerbitkan '
+                        'artikel perbaikan. Setelah terbit, artikel muncul di '
+                        'tab Artikel dan semua warga mendapat notifikasi.',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11.5,
+                          color: const Color(0xFFC27605),
+                          height: 1.45,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 22),
             SizedBox(
               width: double.infinity,
@@ -2505,7 +2635,9 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage> {
       case 'menunggu_verifikasi':
         return 'Bukti perbaikan sudah diunggah dan sedang divalidasi AI sebelum laporan ditutup.';
       case 'selesai_ditangani':
-        return 'Perbaikan telah selesai ditangani. Terima kasih sudah membantu warga Indramayu.';
+        return s.sudahDipublikasikan
+            ? 'Perbaikan sudah selesai dan artikel perbaikannya sudah terbit. Semua warga bisa membacanya di tab Artikel.'
+            : 'Perbaikan telah selesai ditangani. Menunggu Dishub menerbitkan artikel perbaikan. Terima kasih sudah membantu warga Indramayu.';
       case 'perlu_penanganan':
         return 'Laporan sudah diterima dan menunggu dijadwalkan untuk penanganan Dishub.';
     }

@@ -6,6 +6,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../services/berita_api.dart';
 import '../theme/app_theme.dart';
+import '../widgets/safe_image.dart';
+import 'article_page.dart';
 import 'lapor.dart';
 import 'laporan_api.dart';
 
@@ -16,7 +18,8 @@ class LaporanSayaPage extends StatefulWidget {
   State<LaporanSayaPage> createState() => _LaporanSayaPageState();
 }
 
-class _LaporanSayaPageState extends State<LaporanSayaPage> {
+class _LaporanSayaPageState extends State<LaporanSayaPage>
+    with WidgetsBindingObserver {
   bool _loading = true;
   List<LaporanWargaItem> _daftar = [];
   int _filterIndex = 0;
@@ -32,7 +35,21 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _muatLaporan(sinkronkan: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_loading) {
+      _muatLaporan(sinkronkan: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _muatLaporan({bool sinkronkan = false}) async {
@@ -323,6 +340,38 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
                         ],
                       ),
                     ),
+                    if (item.sudahDipublikasikan) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E8E6B).withValues(alpha: .12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.article_outlined,
+                              size: 12,
+                              color: Color(0xFF1E8E6B),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Artikel terbit',
+                              style: GoogleFonts.poppins(
+                                color: const Color(0xFF1E8E6B),
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const Spacer(),
                     Text(
                       labelWaktu(item.waktu),
@@ -423,6 +472,44 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
   }
 
   Widget _buildAiStatusBanner(LaporanWargaItem item) {
+    if (item.sudahDipublikasikan) {
+      return _statusBanner(
+        color: const Color(0xFF1E8E6B),
+        icon: Icons.article_outlined,
+        text:
+            'Perbaikan selesai dan artikel perbaikannya sudah terbit. '
+            'Semua warga bisa membacanya di tab Artikel.',
+      );
+    }
+
+    if (item.selesaiDitangani) {
+      return _statusBanner(
+        color: const Color(0xFFC27605),
+        icon: Icons.schedule_outlined,
+        text:
+            'Perbaikan selesai ditangani. Menunggu Dishub menerbitkan '
+            'artikel perbaikan.',
+      );
+    }
+
+    if (item.statusPenanganan == 'menunggu_verifikasi') {
+      return _statusBanner(
+        color: const Color(0xFFC27605),
+        icon: Icons.fact_check_outlined,
+        text:
+            'Foto bukti perbaikan sedang divalidasi AI. Status selesai '
+            'diperbarui otomatis bila bukti dinilai sudah terang.',
+      );
+    }
+
+    if (item.statusPenanganan == 'dalam_penanganan') {
+      return _statusBanner(
+        color: const Color(0xFF2C6BB3),
+        icon: Icons.engineering_outlined,
+        text: 'Petugas Dishub sedang menangani laporan ini.',
+      );
+    }
+
     if (item.isDitolak) {
       return Container(
         width: double.infinity,
@@ -535,6 +622,40 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
     );
   }
 
+  Widget _statusBanner({
+    required Color color,
+    required IconData icon,
+    required String text,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: .2)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: GoogleFonts.poppins(
+                fontSize: 11,
+                color: color,
+                height: 1.35,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Color _statusColor(String status) {
     return switch (status.toLowerCase()) {
       'diterima' => const Color(0xFF1E8E6B),
@@ -557,11 +678,11 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
     };
   }
 
-  void _showDetailSheet(LaporanWargaItem item) {
+  Future<void> _showDetailSheet(LaporanWargaItem item) async {
     final statusFuture = item.id.isEmpty
         ? Future<StatusLaporan?>.value(null)
         : LaporanApi.ambilStatus(item.id);
-    showModalBottomSheet<void>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -660,6 +781,25 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
                         child: _buildFotoPreview(item.fotoBase64!),
                       ),
                     ],
+                    if (item.fotoBukti != null &&
+                        item.fotoBukti!.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                        'Foto Bukti Perbaikan',
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      SafeImage(
+                        src: item.fotoBukti,
+                        width: double.infinity,
+                        height: 180,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     FutureBuilder<StatusLaporan?>(
                       future: statusFuture,
@@ -708,6 +848,79 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
                       ),
                       const SizedBox(height: 10),
                     ],
+                    if (item.statusPenanganan == 'dalam_penanganan') ...[
+                      _buildAiStatusBanner(item),
+                      const SizedBox(height: 14),
+                    ],
+                    if (item.catatanPenanganan.isNotEmpty) ...[
+                      _detailRow(
+                        icon: Icons.engineering_outlined,
+                        label: 'Catatan Penanganan Dishub',
+                        value: item.catatanPenanganan,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (item.kondisiPenerangan.isNotEmpty) ...[
+                      _detailRow(
+                        icon: Icons.lightbulb_outline,
+                        label: 'Kondisi Penerangan Setelah Perbaikan',
+                        value: _labelKondisiPenerangan(item.kondisiPenerangan),
+                        color: const Color(0xFF1E8E6B),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (item.sudahDipublikasikan) ...[
+                      _detailRow(
+                        icon: Icons.article_outlined,
+                        label: 'Status Publikasi',
+                        value:
+                            'Artikel perbaikan sudah terbit dan bisa dibaca '
+                            'semua warga di tab Artikel.',
+                        color: const Color(0xFF1E8E6B),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const ArticlePage(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                          label: Text(
+                            'Lihat Artikel Perbaikan',
+                            style: GoogleFonts.poppins(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF1E8E6B),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ] else if (item.selesaiDitangani) ...[
+                      _statusBanner(
+                        color: const Color(0xFFC27605),
+                        icon: Icons.publish_outlined,
+                        text:
+                            'Perbaikan sudah selesai. Menunggu Dishub '
+                            'menerbitkan artikel perbaikan. Setelah terbit, '
+                            'artikel muncul di tab Artikel dan semua warga '
+                            'mendapat notifikasi.',
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
@@ -730,9 +943,14 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
                                 catatan:
                                     s.analisisAi?['rekomendasi']?.toString() ??
                                     s.analisisAi?['ringkasan']?.toString(),
+                                catatanPenanganan: s.catatanPenanganan,
+                                kondisiPenerangan: s.kondisiPenerangan,
+                                fotoBukti: s.fotoBukti,
+                                idArtikel: s.idArtikel,
+                                sudahDipublikasikan: s.sudahDipublikasikan,
                               );
                               if (mounted) {
-                                await _muatLaporan();
+                                await _muatLaporan(sinkronkan: true);
                                 if (!mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
@@ -821,8 +1039,12 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
     final diajukanDone = true;
     final validasiDone = !item.isMenunggu;
     final isDitolak = item.isDitolak;
-    final diprosesDone = item.status == 'diproses' || item.status == 'selesai';
-    final selesaiDone = item.status == 'selesai';
+    final penanganan = item.statusPenanganan.toLowerCase();
+    final dalamPenanganan =
+        penanganan == 'dalam_penanganan' || item.status == 'diproses';
+    final menungguBukti = penanganan == 'menunggu_verifikasi';
+    final selesai = item.selesaiDitangani;
+    final terbit = item.sudahDipublikasikan;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -866,24 +1088,47 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
           if (!isDitolak) ...[
             _timelineStep(
               title: 'Penanganan Dishub',
-              desc: diprosesDone
-                  ? 'Petugas Dishub sedang menindaklanjuti.'
-                  : 'Menunggu jadwal perbaikan dari Dishub.',
-              done: diprosesDone,
+              desc: menungguBukti
+                  ? 'Bukti perbaikan dikirim dan sedang divalidasi AI.'
+                  : (dalamPenanganan
+                        ? 'Petugas Dishub sedang menindaklanjuti laporan.'
+                        : (selesai
+                              ? 'Laporan sudah ditangani petugas Dishub.'
+                              : 'Menunggu jadwal perbaikan dari Dishub.')),
+              done: dalamPenanganan || menungguBukti || selesai,
               isLast: false,
             ),
             _timelineStep(
               title: 'Perbaikan Selesai',
-              desc: selesaiDone
+              desc: selesai
                   ? 'Penerangan jalan telah diperbaiki.'
                   : 'Laporan selesai setelah lampu diperbaiki.',
-              done: selesaiDone,
-              isLast: true,
+              done: selesai,
+              isLast: !selesai,
             ),
+            if (selesai)
+              _timelineStep(
+                title: terbit ? 'Artikel Perbaikan Terbit' : 'Publikasi Artikel',
+                desc: terbit
+                    ? 'Artikel perbaikan sudah terbit dan bisa dibaca semua warga.'
+                    : 'Menunggu Dishub menerbitkan artikel perbaikan.',
+                done: terbit,
+                isLast: true,
+              ),
           ],
         ],
       ),
     );
+  }
+
+  String _labelKondisiPenerangan(String kode) {
+    return switch (kode.toLowerCase()) {
+      'terang' => 'Terang',
+      'baik' => 'Baik / terang',
+      'redup' => 'Redup',
+      'gelap' => 'Gelap',
+      _ => kode,
+    };
   }
 
   Widget _timelineStep({

@@ -40,6 +40,11 @@ class LaporanWargaItem {
     this.fotoBase64,
     this.latitude,
     this.longitude,
+    this.catatanPenanganan = '',
+    this.kondisiPenerangan = '',
+    this.fotoBukti,
+    this.idArtikel = '',
+    this.sudahDipublikasikan = false,
   });
 
   final String id;
@@ -55,6 +60,11 @@ class LaporanWargaItem {
   final String? fotoBase64;
   final double? latitude;
   final double? longitude;
+  final String catatanPenanganan;
+  final String kondisiPenerangan;
+  final String? fotoBukti;
+  final String idArtikel;
+  final bool sudahDipublikasikan;
 
   bool get isDitolak => status.toLowerCase() == 'ditolak';
 
@@ -67,6 +77,10 @@ class LaporanWargaItem {
       status.toLowerCase() == 'diajukan' ||
       status.toLowerCase() == 'diproses_ai' ||
       status.toLowerCase() == 'gagal_validasi';
+
+  bool get selesaiDitangani =>
+      statusPenanganan.toLowerCase() == 'selesai_ditangani' ||
+      status.toLowerCase() == 'selesai';
 
   String get labelStatus {
     switch (statusPenanganan.toLowerCase()) {
@@ -90,6 +104,40 @@ class LaporanWargaItem {
     };
   }
 
+  LaporanWargaItem copyWith({
+    String? status,
+    String? statusPenanganan,
+    String? alasanPenolakan,
+    String? catatanAi,
+    String? catatanPenanganan,
+    String? kondisiPenerangan,
+    String? fotoBukti,
+    String? idArtikel,
+    bool? sudahDipublikasikan,
+  }) {
+    return LaporanWargaItem(
+      id: id,
+      kategori: kategori,
+      deskripsi: deskripsi,
+      lokasi: lokasi,
+      tingkat: tingkat,
+      waktu: waktu,
+      status: status ?? this.status,
+      statusPenanganan: statusPenanganan ?? this.statusPenanganan,
+      alasanPenolakan: alasanPenolakan ?? this.alasanPenolakan,
+      catatanAi: catatanAi ?? this.catatanAi,
+      fotoBase64: fotoBase64,
+      latitude: latitude,
+      longitude: longitude,
+      catatanPenanganan: catatanPenanganan ?? this.catatanPenanganan,
+      kondisiPenerangan: kondisiPenerangan ?? this.kondisiPenerangan,
+      fotoBukti: fotoBukti ?? this.fotoBukti,
+      idArtikel: idArtikel ?? this.idArtikel,
+      sudahDipublikasikan:
+          sudahDipublikasikan ?? this.sudahDipublikasikan,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'kategori': kategori,
@@ -104,11 +152,22 @@ class LaporanWargaItem {
     if (fotoBase64 != null) 'foto_base64': fotoBase64,
     if (latitude != null) 'latitude': latitude,
     if (longitude != null) 'longitude': longitude,
+    if (catatanPenanganan.isNotEmpty)
+      'catatan_penanganan': catatanPenanganan,
+    if (kondisiPenerangan.isNotEmpty)
+      'kondisi_penerangan': kondisiPenerangan,
+    if (fotoBukti != null && fotoBukti!.isNotEmpty) 'foto_bukti': fotoBukti,
+    if (idArtikel.isNotEmpty) 'id_artikel': idArtikel,
+    if (sudahDipublikasikan) 'sudah_dipublikasikan': true,
   };
 
   factory LaporanWargaItem.fromJson(Map<String, dynamic> json) {
     final waktuRaw =
-        json['waktu'] ?? json['created_at'] ?? json['createdAt'] ?? '';
+        json['waktu'] ??
+        json['created_at'] ??
+        json['createdAt'] ??
+        json['tanggal_laporan'] ??
+        '';
     final lap = json['laporan'] is Map ? json['laporan'] as Map : json;
     final validasi = json['hasil_validasi_ai'] is Map
         ? json['hasil_validasi_ai'] as Map
@@ -140,6 +199,14 @@ class LaporanWargaItem {
                 validasi?['catatan'] ??
                 json['catatan_ai'])
             ?.toString();
+
+    final idArtikel = (lap['id_artikel'] ?? json['id_artikel'] ?? '')
+        .toString();
+    final sudahRaw = lap['sudah_dipublikasikan'] ?? json['sudah_dipublikasikan'];
+    final sudahDipublikasikan =
+        sudahRaw == true ||
+        sudahRaw?.toString().toLowerCase() == 'true' ||
+        idArtikel.isNotEmpty;
 
     return LaporanWargaItem(
       id:
@@ -181,6 +248,20 @@ class LaporanWargaItem {
       longitude: double.tryParse(
         '${lap['longitude'] ?? json['longitude'] ?? ''}',
       ),
+      catatanPenanganan:
+          (lap['catatan_penanganan'] ?? json['catatan_penanganan'] ?? '')
+              .toString(),
+      kondisiPenerangan:
+          (lap['kondisi_penerangan'] ?? json['kondisi_penerangan'] ?? '')
+              .toString(),
+      fotoBukti:
+          (lap['foto_bukti_url'] ??
+                  lap['foto_bukti'] ??
+                  json['foto_bukti_url'] ??
+                  json['foto_bukti'])
+              ?.toString(),
+      idArtikel: idArtikel,
+      sudahDipublikasikan: sudahDipublikasikan,
     );
   }
 }
@@ -458,6 +539,8 @@ class ArtikelDishub {
     required this.kategori,
     required this.waktu,
     this.gambar,
+    this.gambarSebelum,
+    this.idLaporan = '',
     this.perbaikan = false,
   });
 
@@ -468,6 +551,8 @@ class ArtikelDishub {
   final String kategori;
   final DateTime? waktu;
   final String? gambar;
+  final String? gambarSebelum;
+  final String idLaporan;
   final bool perbaikan;
 }
 
@@ -603,6 +688,13 @@ class ArtikelApi {
       'cover',
       'gambar_url',
     ]);
+    final gambarSebelum = _ambil(m, [
+      'gambar_sebelum',
+      'foto_sebelum',
+      'before',
+      'sebelum',
+    ]);
+    final idLaporan = _ambil(m, ['id_laporan', 'idlaporan']);
     final waktuRaw = _ambil(m, [
       'created_at',
       'createdAt',
@@ -616,6 +708,7 @@ class ArtikelApi {
 
     final teksKategori = '$kategori $judul'.toLowerCase();
     final perbaikan =
+        idLaporan.isNotEmpty ||
         teksKategori.contains('perbaikan') ||
         teksKategori.contains('laporan warga') ||
         m['perbaikan'] == true ||
@@ -629,6 +722,10 @@ class ArtikelApi {
       kategori: kategori,
       waktu: BeritaApi.parseTanggal(waktuRaw),
       gambar: gambar.isEmpty ? null : _lengkapkanLink(gambar),
+      gambarSebelum: gambarSebelum.isEmpty
+          ? null
+          : _lengkapkanLink(gambarSebelum),
+      idLaporan: idLaporan,
       perbaikan: perbaikan,
     );
   }
@@ -731,6 +828,11 @@ class LaporanWargaStore {
     String? statusPenanganan,
     String? alasan,
     String? catatan,
+    String? catatanPenanganan,
+    String? kondisiPenerangan,
+    String? fotoBukti,
+    String? idArtikel,
+    bool? sudahDipublikasikan,
   }) async {
     if (id.isEmpty) return;
     try {
@@ -753,6 +855,21 @@ class LaporanWargaStore {
             }
             if (catatan != null && catatan.isNotEmpty) {
               m['catatan_ai'] = catatan;
+            }
+            if (catatanPenanganan != null && catatanPenanganan.isNotEmpty) {
+              m['catatan_penanganan'] = catatanPenanganan;
+            }
+            if (kondisiPenerangan != null && kondisiPenerangan.isNotEmpty) {
+              m['kondisi_penerangan'] = kondisiPenerangan;
+            }
+            if (fotoBukti != null && fotoBukti.isNotEmpty) {
+              m['foto_bukti'] = fotoBukti;
+            }
+            if (idArtikel != null && idArtikel.isNotEmpty) {
+              m['id_artikel'] = idArtikel;
+            }
+            if (sudahDipublikasikan != null) {
+              m['sudah_dipublikasikan'] = sudahDipublikasikan;
             }
             daftar[i] = jsonEncode(m);
             diubah = true;
@@ -790,67 +907,87 @@ class LaporanWargaStore {
     }
   }
 
-  /// Coba ambil dari server, kalau tidak tersedia pakai simpanan lokal.
-  /// Bila [sinkronkanStatus] true, status laporan yang masih menunggu akan
-  /// dicek ke API status.
+  /// Menggabungkan laporan server + lokal. Bila [sinkronkanStatus] true,
+  /// status SEMUA laporan dicek ulang ke API (bukan hanya yang menunggu)
+  /// supaya status penanganan dan artikel terbit ikut terbarui.
   static Future<List<LaporanWargaItem>> ambil({
     bool sinkronkanStatus = false,
   }) async {
     final server = await _ambilServer();
     final lokal = await bacaLokal();
 
-    List<LaporanWargaItem> hasil;
-    if (server.isEmpty) {
-      hasil = lokal;
-    } else {
-      final serverIds = server.map((e) => e.id).toSet();
-      hasil = <LaporanWargaItem>[...server];
-      for (final l in lokal) {
-        if (!serverIds.contains(l.id)) {
-          hasil.add(l);
-        }
-      }
-      hasil.sort((a, b) => b.waktu.compareTo(a.waktu));
+    final gabungan = <String, LaporanWargaItem>{};
+    for (final item in lokal) {
+      final kunci = item.id.isNotEmpty
+          ? item.id
+          : 'lokal-${item.waktu.microsecondsSinceEpoch}';
+      gabungan[kunci] = item;
+    }
+    for (final item in server) {
+      final kunci = item.id.isNotEmpty
+          ? item.id
+          : 'server-${item.waktu.microsecondsSinceEpoch}';
+      gabungan[kunci] = item;
     }
 
+    var hasil = gabungan.values.toList()
+      ..sort((a, b) => b.waktu.compareTo(a.waktu));
+
     if (sinkronkanStatus && hasil.isNotEmpty) {
-      await _sinkronkanDenganApi(hasil);
-      return bacaLokal();
+      final diperbarui = <LaporanWargaItem>[];
+      for (final item in hasil) {
+        if (item.id.isEmpty) {
+          diperbarui.add(item);
+          continue;
+        }
+        final s = await LaporanApi.ambilStatus(item.id);
+        if (s == null) {
+          diperbarui.add(item);
+          continue;
+        }
+        diperbarui.add(
+          item.copyWith(
+            status: s.status,
+            statusPenanganan: s.statusPenanganan,
+            alasanPenolakan:
+                s.analisisAi?['alasan']?.toString() ??
+                s.analisisAi?['catatan']?.toString() ??
+                s.hasilValidasi?['alasan_penolakan']?.toString(),
+            catatanAi:
+                s.analisisAi?['rekomendasi']?.toString() ??
+                s.analisisAi?['ringkasan']?.toString(),
+            catatanPenanganan: s.catatanPenanganan,
+            kondisiPenerangan: s.kondisiPenerangan,
+            fotoBukti: s.fotoBukti,
+            idArtikel: s.idArtikel,
+            sudahDipublikasikan: s.sudahDipublikasikan,
+          ),
+        );
+      }
+      hasil = diperbarui..sort((a, b) => b.waktu.compareTo(a.waktu));
+      await _tulis(hasil);
     }
 
     return hasil;
   }
 
-  static Future<void> _sinkronkanDenganApi(
-    List<LaporanWargaItem> daftar,
-  ) async {
-    for (final item in daftar) {
-      if (item.id.isNotEmpty && item.isMenunggu) {
-        try {
-          final s = await LaporanApi.ambilStatus(item.id);
-          if (s != null && s.status != item.status) {
-            await perbaruiStatus(
-              id: item.id,
-              status: s.status,
-              statusPenanganan: s.statusPenanganan,
-              alasan:
-                  s.analisisAi?['alasan']?.toString() ??
-                  s.analisisAi?['catatan']?.toString() ??
-                  s.hasilValidasi?['alasan_penolakan']?.toString(),
-              catatan:
-                  s.analisisAi?['rekomendasi']?.toString() ??
-                  s.analisisAi?['ringkasan']?.toString(),
-            );
-          } else if (s != null) {
-            await perbaruiStatus(
-              id: item.id,
-              status: s.status,
-              statusPenanganan: s.statusPenanganan,
-            );
-          }
-        } catch (_) {}
-      }
-    }
+  static Future<void> _tulis(List<LaporanWargaItem> daftar) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _prefKey,
+        daftar.take(_maks).map((e) => jsonEncode(e.toJson())).toList(),
+      );
+    } catch (_) {}
+  }
+
+  /// Hapus cache laporan di perangkat. Dipanggil saat logout supaya akun
+  /// berikutnya tidak melihat laporan milik akun sebelumnya.
+  static Future<void> hapusSemua() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefKey);
+    } catch (_) {}
   }
 
   static Future<List<LaporanWargaItem>> _ambilServer() async {

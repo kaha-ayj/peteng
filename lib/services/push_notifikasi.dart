@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../pages/api_config.dart';
 import '../pages/article_page.dart';
 import '../pages/lapor.dart';
+import 'notifikasi_store.dart';
 
 /// Notifikasi push status laporan lewat Firebase Cloud Messaging.
 ///
@@ -51,6 +52,7 @@ class PushNotifikasi {
 
     await _siapkanLokal();
     await _mintaIzin();
+    await NotifikasiStore.muat();
 
     final messaging = FirebaseMessaging.instance;
 
@@ -196,6 +198,8 @@ class PushNotifikasi {
     final judul = pesan.notification?.title ?? 'Informasi PETENG';
     final isi = pesan.notification?.body ?? 'Ada informasi baru untukmu.';
 
+    unawaited(_catatRiwayat(pesan, dibaca: false));
+
     await _lokal.show(
       id: _idNotif++,
       title: judul,
@@ -209,23 +213,73 @@ class PushNotifikasi {
           priority: Priority.high,
         ),
       ),
-      payload: _payloadDariData(pesan.data),
+      payload: _payloadDariData(pesan),
     );
   }
 
-  static String _payloadDariData(Map<String, dynamic> data) {
+  /// Entry point FCM saat aplikasi di background/terminated.
+  ///
+  /// Notifikasi dengan payload `notification` sudah ditampilkan otomatis oleh
+  /// Android. Handler ini hanya menyimpan riwayat supaya lonceng Home punya
+  /// data saat aplikasi dibuka kembali.
+  @pragma('vm:entry-point')
+  static Future<void> pesanLatarBelakang(RemoteMessage pesan) async {
+    try {
+      await Firebase.initializeApp();
+      await _catatRiwayat(pesan, dibaca: false, tunggu: true);
+    } catch (e) {
+      debugPrint('PushNotifikasi: gagal menyimpan riwayat background ($e)');
+    }
+  }
+
+  static Future<void> _catatRiwayat(
+    RemoteMessage pesan, {
+    required bool dibaca,
+    bool tunggu = false,
+  }) async {
+    final data = pesan.data;
+    final tipe = data['tipe']?.toString() ?? 'status_laporan';
+    final idLaporan = data['id_laporan']?.toString() ?? '';
+    final idArtikel = data['id_artikel']?.toString() ?? '';
+    final judul = pesan.notification?.title ?? 'Informasi PETENG';
+    final isi = pesan.notification?.body ?? 'Ada informasi baru untukmu.';
+
+    final proses = NotifikasiStore.tambah(
+      id: pesan.messageId ?? '',
+      judul: judul,
+      isi: isi,
+      tipe: tipe,
+      waktu: pesan.sentTime ?? DateTime.now(),
+      idLaporan: idLaporan,
+      idArtikel: idArtikel,
+      dibaca: dibaca,
+    );
+
+    if (tunggu) {
+      await proses;
+    } else {
+      unawaited(proses);
+    }
+  }
+
+  static String _payloadDariData(RemoteMessage pesan) {
+    final data = pesan.data;
     return jsonEncode({
       'tipe': data['tipe']?.toString() ?? 'status_laporan',
       'id_laporan': data['id_laporan']?.toString() ?? '',
       'id_artikel': data['id_artikel']?.toString() ?? '',
+      'message_id': pesan.messageId ?? '',
     });
   }
 
   static void _bukaPesan(RemoteMessage pesan) {
-    _tanganiAksi(
-      tipe: pesan.data['tipe']?.toString() ?? 'status_laporan',
-      idLaporan: pesan.data['id_laporan']?.toString() ?? '',
-      idArtikel: pesan.data['id_artikel']?.toString() ?? '',
+    unawaited(_catatRiwayat(pesan, dibaca: true));
+    unawaited(
+      _tanganiAksi(
+        tipe: pesan.data['tipe']?.toString() ?? 'status_laporan',
+        idLaporan: pesan.data['id_laporan']?.toString() ?? '',
+        idArtikel: pesan.data['id_artikel']?.toString() ?? '',
+      ),
     );
   }
 
@@ -235,73 +289,97 @@ class PushNotifikasi {
 
     // Payload lama hanya berisi ID laporan.
     if (!teks.startsWith('{')) {
-      _tanganiAksi(tipe: 'status_laporan', idLaporan: teks);
+      unawaited(NotifikasiStore.tandaiSemuaDibaca());
+      unawaited(_tanganiAksi(tipe: 'status_laporan', idLaporan: teks));
       return;
     }
 
     try {
       final data = jsonDecode(teks);
       if (data is Map) {
-        _tanganiAksi(
-          tipe: data['tipe']?.toString() ?? 'status_laporan',
-          idLaporan: data['id_laporan']?.toString() ?? '',
-          idArtikel: data['id_artikel']?.toString() ?? '',
+        final messageId = data['message_id']?.toString() ?? '';
+        if (messageId.isNotEmpty) {
+          unawaited(NotifikasiStore.tandaiDibaca(messageId));
+        } else {
+          unawaited(NotifikasiStore.tandaiSemuaDibaca());
+        }
+        unawaited(
+          _tanganiAksi(
+            tipe: data['tipe']?.toString() ?? 'status_laporan',
+            idLaporan: data['id_laporan']?.toString() ?? '',
+            idArtikel: data['id_artikel']?.toString() ?? '',
+          ),
         );
       }
     } catch (_) {
-      _tanganiAksi(tipe: 'status_laporan', idLaporan: teks);
+      unawaited(NotifikasiStore.tandaiSemuaDibaca());
+      unawaited(_tanganiAksi(tipe: 'status_laporan', idLaporan: teks));
     }
   }
 
-  static void _tanganiAksi({
+  static Future<void> _tanganiAksi({
     required String tipe,
     String idLaporan = '',
     String idArtikel = '',
-  }) {
+  }) async {
+    final aksi = <String, String>{
+      'tipe': tipe,
+      'id_laporan': idLaporan,
+      'id_artikel': idArtikel,
+    };
+
+    // Jangan buka halaman apa pun sebelum pengguna login. Aksi disimpan dan
+    // dikonsumsi setelah Home siap (lihat bukaTertunda).
+    final jwt = await bacaToken();
+    if (jwt == null || jwt.isEmpty) {
+      _aksiTertunda = aksi;
+      return;
+    }
+
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) {
+      _aksiTertunda = aksi;
+      return;
+    }
+
+    _aksiTertunda = null;
+
     if (tipe == 'artikel' || tipe == 'perbaikan' || idArtikel.isNotEmpty) {
       // Notifikasi perbaikan bisa diterima warga lain yang bukan pemilik
       // laporan, jadi jangan buka halaman status milik pelapor.
-      _bukaArtikel();
+      navigator.push(
+        MaterialPageRoute(builder: (_) => const ArticlePage()),
+      );
       return;
     }
-    if (idLaporan.isNotEmpty) _bukaLaporan(idLaporan);
-  }
-
-  static void _bukaLaporan(String idLaporan) {
-    final navigator = navigatorKey.currentState;
-    if (navigator == null) {
-      _aksiTertunda = {'tipe': 'status_laporan', 'id_laporan': idLaporan};
-      return;
+    if (idLaporan.isNotEmpty) {
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => LaporanTerkirimPage(idLaporan: idLaporan),
+        ),
+      );
     }
-
-    navigator.push(
-      MaterialPageRoute(
-        builder: (_) => LaporanTerkirimPage(idLaporan: idLaporan),
-      ),
-    );
-  }
-
-  static void _bukaArtikel() {
-    final navigator = navigatorKey.currentState;
-    if (navigator == null) {
-      _aksiTertunda = {'tipe': 'artikel'};
-      return;
-    }
-
-    navigator.push(
-      MaterialPageRoute(builder: (_) => const ArticlePage()),
-    );
   }
 
   /// Buka tindakan yang tertunda kalau notifikasi di-tap saat app masih start.
-  static void bukaTertunda() {
+  /// Panggil setelah login/Home siap, bukan saat Splash atau Landing.
+  static Future<void> bukaTertunda() async {
     final aksi = _aksiTertunda;
     if (aksi == null) return;
+
+    final jwt = await bacaToken();
+    if (jwt == null || jwt.isEmpty) return;
+
     _aksiTertunda = null;
-    _tanganiAksi(
+    await _tanganiAksi(
       tipe: aksi['tipe'] ?? 'status_laporan',
       idLaporan: aksi['id_laporan'] ?? '',
       idArtikel: aksi['id_artikel'] ?? '',
     );
+  }
+
+  /// Buang deep-link tertunda saat logout supaya tidak terbuka di akun lain.
+  static void bersihkanAksiTertunda() {
+    _aksiTertunda = null;
   }
 }
