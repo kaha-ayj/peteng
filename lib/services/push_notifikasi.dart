@@ -258,7 +258,9 @@ class PushNotifikasi {
     String idLaporan = '',
     String idArtikel = '',
   }) {
-    if (tipe == 'artikel' || idArtikel.isNotEmpty) {
+    if (tipe == 'artikel' || tipe == 'perbaikan' || idArtikel.isNotEmpty) {
+      // Notifikasi perbaikan bisa diterima warga lain yang bukan pemilik
+      // laporan, jadi jangan buka halaman status milik pelapor.
       _bukaArtikel();
       return;
     }
