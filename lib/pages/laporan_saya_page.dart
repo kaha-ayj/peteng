@@ -558,6 +558,9 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
   }
 
   void _showDetailSheet(LaporanWargaItem item) {
+    final statusFuture = item.id.isEmpty
+        ? Future<StatusLaporan?>.value(null)
+        : LaporanApi.ambilStatus(item.id);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -658,7 +661,16 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
                       ),
                     ],
                     const SizedBox(height: 16),
-                    _buildTimeline(item),
+                    FutureBuilder<StatusLaporan?>(
+                      future: statusFuture,
+                      builder: (context, snapshot) {
+                        final status = snapshot.data;
+                        if (status != null && status.progres.isNotEmpty) {
+                          return _buildProgresTimeline(status.progres);
+                        }
+                        return _buildTimeline(item);
+                      },
+                    ),
                     const SizedBox(height: 16),
                     if (item.lokasi.isNotEmpty) ...[
                       _detailRow(
@@ -709,6 +721,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
                               await LaporanWargaStore.perbaruiStatus(
                                 id: item.id,
                                 status: s.status,
+                                statusPenanganan: s.statusPenanganan,
                                 alasan:
                                     s.analisisAi?['alasan']?.toString() ??
                                     s.analisisAi?['catatan']?.toString() ??
@@ -720,6 +733,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
                               );
                               if (mounted) {
                                 await _muatLaporan();
+                                if (!mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
@@ -754,6 +768,51 @@ class _LaporanSayaPageState extends State<LaporanSayaPage> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildProgresTimeline(List<dynamic> progres) {
+    final items = progres.whereType<Map>().toList();
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Progres Laporan',
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < items.length; i++)
+            _timelineStep(
+              title: (items[i]['judul'] ?? 'Progres laporan').toString(),
+              desc: () {
+                final deskripsi = (items[i]['deskripsi'] ?? '').toString();
+                final waktu = DateTime.tryParse(
+                  (items[i]['tanggal_progres'] ??
+                          items[i]['created_at'] ??
+                          '')
+                      .toString(),
+                );
+                final bagian = <String>[
+                  if (deskripsi.isNotEmpty) deskripsi,
+                  if (waktu != null) labelWaktu(waktu),
+                ];
+                return bagian.join(' · ');
+              }(),
+              done: true,
+              isLast: i == items.length - 1,
+            ),
+        ],
       ),
     );
   }

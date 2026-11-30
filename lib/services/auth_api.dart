@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../pages/api_config.dart';
+import 'push_notifikasi.dart';
 
 /// Error auth yang pesannya aman ditampilkan langsung ke pengguna.
 class AuthException implements Exception {
@@ -192,6 +193,7 @@ class AuthApi {
     });
 
     await _saveSession(data);
+    await PushNotifikasi.sinkronToken();
     return data;
   }
 
@@ -201,6 +203,7 @@ class AuthApi {
     final data = await _post('/google', {'id_token': idToken});
 
     await _saveSession(data);
+    await PushNotifikasi.sinkronToken();
     return data;
   }
 
@@ -385,6 +388,8 @@ class AuthApi {
   }
 
   static Future<void> logout() async {
+    await PushNotifikasi.hapusToken();
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_userKey);

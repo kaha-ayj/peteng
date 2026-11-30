@@ -79,6 +79,7 @@ class StatusLaporan {
   const StatusLaporan({
     required this.idLaporan,
     required this.status,
+    this.laporan,
     this.hasilValidasi,
     this.analisisAi,
     this.progres = const [],
@@ -86,22 +87,53 @@ class StatusLaporan {
 
   final String idLaporan;
   final String status;
+  final Map<String, dynamic>? laporan;
   final Map<String, dynamic>? hasilValidasi;
   final Map<String, dynamic>? analisisAi;
   final List<dynamic> progres;
 
+  String get statusPenanganan =>
+      (laporan?['status_penanganan'] ?? '').toString();
+
+  String get keteranganLokasi =>
+      (laporan?['keterangan_lokasi'] ?? '').toString();
+
+  String get kategori => (laporan?['kategori'] ?? '').toString();
+
+  String get catatanPenanganan =>
+      (laporan?['catatan_penanganan'] ?? '').toString();
+
+  String get kondisiPenerangan =>
+      (laporan?['kondisi_penerangan'] ?? '').toString();
+
+  String get fotoBukti {
+    final url = laporan?['foto_bukti_url'] ?? laporan?['foto_bukti'];
+    return url?.toString() ?? '';
+  }
+
+  String get updatedAt => (laporan?['updated_at'] ?? '').toString();
+
+  bool get selesai =>
+      status == 'selesai' || statusPenanganan == 'selesai_ditangani';
+
+  bool get ditolak => status == 'ditolak';
+
+  bool get gagal => status == 'gagal_validasi';
+
+  bool get menungguAI => status == 'diajukan' || status == 'diproses_ai';
+
   factory StatusLaporan.fromJson(Map<String, dynamic> json) {
+    final lap = json['laporan'] is Map
+        ? Map<String, dynamic>.from(json['laporan'] as Map)
+        : null;
     final hasil = json['hasil_validasi_ai'];
     final analisis = hasil is Map ? hasil['analisis_ai'] : null;
     return StatusLaporan(
-      idLaporan: (json['laporan'] is Map
-              ? (json['laporan'] as Map)['id_laporan']
-              : json['id_laporan'])
-          ?.toString() ?? '',
-      status: (json['laporan'] is Map
-              ? (json['laporan'] as Map)['status']
-              : json['status'])
-          ?.toString() ?? 'diajukan',
+      idLaporan:
+          (lap?['id_laporan'] ?? json['id_laporan'])?.toString() ?? '',
+      status:
+          (lap?['status'] ?? json['status'])?.toString() ?? 'diajukan',
+      laporan: lap,
       hasilValidasi: hasil is Map ? Map<String, dynamic>.from(hasil) : null,
       analisisAi: analisis is Map ? Map<String, dynamic>.from(analisis) : null,
       progres: json['progres'] is List ? List<dynamic>.from(json['progres']) : const [],

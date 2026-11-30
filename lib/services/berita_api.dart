@@ -34,6 +34,7 @@ class LaporanWargaItem {
     required this.tingkat,
     required this.waktu,
     this.status = 'diajukan',
+    this.statusPenanganan = '',
     this.alasanPenolakan,
     this.catatanAi,
     this.fotoBase64,
@@ -48,6 +49,7 @@ class LaporanWargaItem {
   final int tingkat;
   final DateTime waktu;
   final String status;
+  final String statusPenanganan;
   final String? alasanPenolakan;
   final String? catatanAi;
   final String? fotoBase64;
@@ -66,15 +68,27 @@ class LaporanWargaItem {
       status.toLowerCase() == 'diproses_ai' ||
       status.toLowerCase() == 'gagal_validasi';
 
-  String get labelStatus => switch (status.toLowerCase()) {
-    'diterima' => 'Diterima AI',
-    'ditolak' => 'Ditolak AI',
-    'diproses_ai' => 'Validasi AI',
-    'diproses' => 'Diproses Dishub',
-    'selesai' => 'Selesai',
-    'gagal_validasi' => 'Validasi Gagal',
-    _ => 'Menunggu Validasi',
-  };
+  String get labelStatus {
+    switch (statusPenanganan.toLowerCase()) {
+      case 'dalam_penanganan':
+        return 'Dalam Penanganan';
+      case 'menunggu_verifikasi':
+        return 'Menunggu Validasi Bukti';
+      case 'selesai_ditangani':
+        return 'Selesai Ditangani';
+      case 'perlu_penanganan':
+        return 'Perlu Penanganan';
+    }
+    return switch (status.toLowerCase()) {
+      'diterima' => 'Diterima AI',
+      'ditolak' => 'Ditolak AI',
+      'diproses_ai' => 'Validasi AI',
+      'diproses' => 'Diproses Dishub',
+      'selesai' => 'Selesai',
+      'gagal_validasi' => 'Validasi Gagal',
+      _ => 'Menunggu Validasi',
+    };
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -84,6 +98,7 @@ class LaporanWargaItem {
     'tingkat': tingkat,
     'waktu': waktu.toIso8601String(),
     'status': status,
+    if (statusPenanganan.isNotEmpty) 'status_penanganan': statusPenanganan,
     if (alasanPenolakan != null) 'alasan_penolakan': alasanPenolakan,
     if (catatanAi != null) 'catatan_ai': catatanAi,
     if (fotoBase64 != null) 'foto_base64': fotoBase64,
@@ -105,6 +120,10 @@ class LaporanWargaItem {
     final statusRaw = (lap['status'] ?? json['status'] ?? 'diajukan')
         .toString()
         .toLowerCase();
+    final statusPenangananRaw =
+        (lap['status_penanganan'] ?? json['status_penanganan'] ?? '')
+            .toString()
+            .toLowerCase();
 
     final alasan =
         (analisis?['alasan'] ??
@@ -153,6 +172,7 @@ class LaporanWargaItem {
           0,
       waktu: DateTime.tryParse(waktuRaw.toString()) ?? DateTime.now(),
       status: statusRaw,
+      statusPenanganan: statusPenangananRaw,
       alasanPenolakan: alasan,
       catatanAi: catatan,
       fotoBase64: (json['foto_base64'] ?? lap['foto'] ?? json['foto'])
@@ -586,6 +606,7 @@ class ArtikelApi {
     final waktuRaw = _ambil(m, [
       'created_at',
       'createdAt',
+      'tanggal_terbit',
       'tanggal',
       'waktu',
       'published_at',
@@ -707,6 +728,7 @@ class LaporanWargaStore {
   static Future<void> perbaruiStatus({
     required String id,
     required String status,
+    String? statusPenanganan,
     String? alasan,
     String? catatan,
   }) async {
@@ -723,6 +745,9 @@ class LaporanWargaStore {
               (m['id']?.toString() == id ||
                   m['id_laporan']?.toString() == id)) {
             m['status'] = status;
+            if (statusPenanganan != null && statusPenanganan.isNotEmpty) {
+              m['status_penanganan'] = statusPenanganan;
+            }
             if (alasan != null && alasan.isNotEmpty) {
               m['alasan_penolakan'] = alasan;
             }
@@ -807,6 +832,7 @@ class LaporanWargaStore {
             await perbaruiStatus(
               id: item.id,
               status: s.status,
+              statusPenanganan: s.statusPenanganan,
               alasan:
                   s.analisisAi?['alasan']?.toString() ??
                   s.analisisAi?['catatan']?.toString() ??
@@ -814,6 +840,12 @@ class LaporanWargaStore {
               catatan:
                   s.analisisAi?['rekomendasi']?.toString() ??
                   s.analisisAi?['ringkasan']?.toString(),
+            );
+          } else if (s != null) {
+            await perbaruiStatus(
+              id: item.id,
+              status: s.status,
+              statusPenanganan: s.statusPenanganan,
             );
           }
         } catch (_) {}

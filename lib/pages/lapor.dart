@@ -466,29 +466,6 @@ class _LaporPageState extends State<LaporPage> {
     }
   }
 
-  void _dialogDitolak(String pesan) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Laporan belum bisa diterima'),
-        content: Text(pesan),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Tutup'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              setState(() => _fotoBytes = null);
-            },
-            child: const Text('Ganti foto'),
-          ),
-        ],
-      ),
-    );
-  }
-
   // ------------------------------------------------------------------
   // UI
   // ------------------------------------------------------------------
@@ -1707,35 +1684,95 @@ class LaporanTerkirimPage extends StatefulWidget {
   State<LaporanTerkirimPage> createState() => _LaporanTerkirimPageState();
 }
 
+enum _FaseLaporan { memvalidasi, berhasil, ditolak, gagal, status }
+
 class _LaporanTerkirimPageState extends State<LaporanTerkirimPage> {
   StatusLaporan? _status;
   Timer? _pollTimer;
+  _FaseLaporan _fase = _FaseLaporan.memvalidasi;
+  bool _muatPertama = true;
+  DateTime? _mulaiValidasi;
+  bool _transisi = false;
 
   @override
   void initState() {
     super.initState();
+    _mulaiValidasi = DateTime.now();
     _refresh();
-    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _refresh());
   }
 
   Future<void> _refresh() async {
     final id = widget.idLaporan;
-    if (id == null || id.isEmpty) return;
-    final status = await LaporanApi.ambilStatus(id);
-    if (mounted && status != null) {
-      setState(() => _status = status);
-      await LaporanWargaStore.perbaruiStatus(
-        id: id,
-        status: status.status,
-        alasan:
-            status.analisisAi?['alasan']?.toString() ??
-            status.analisisAi?['catatan']?.toString() ??
-            status.hasilValidasi?['alasan_penolakan']?.toString(),
-        catatan:
-            status.analisisAi?['rekomendasi']?.toString() ??
-            status.analisisAi?['ringkasan']?.toString(),
-      );
+    if (id == null || id.isEmpty) {
+      if (mounted) setState(() => _muatPertama = false);
+      return;
     }
+
+    final status = await LaporanApi.ambilStatus(id);
+    if (!mounted) return;
+    if (status == null) {
+      setState(() => _muatPertama = false);
+      return;
+    }
+
+    final pertama = _muatPertama;
+    setState(() {
+      _status = status;
+      _muatPertama = false;
+
+      if (pertama) {
+        if (status.menungguAI) {
+          _fase = _FaseLaporan.memvalidasi;
+        } else if (status.ditolak) {
+          _fase = _FaseLaporan.ditolak;
+          _pollTimer?.cancel();
+        } else if (status.gagal) {
+          _fase = _FaseLaporan.gagal;
+          _pollTimer?.cancel();
+        } else {
+          _fase = _FaseLaporan.status;
+        }
+      } else if (_fase == _FaseLaporan.memvalidasi) {
+        if (status.ditolak) {
+          _fase = _FaseLaporan.ditolak;
+          _pollTimer?.cancel();
+        } else if (status.gagal) {
+          _fase = _FaseLaporan.gagal;
+          _pollTimer?.cancel();
+        } else if (!status.menungguAI) {
+          _fase = _FaseLaporan.berhasil;
+          _jadwalkanMasukStatus();
+        }
+      }
+
+      if (_fase == _FaseLaporan.status &&
+          (status.selesai || status.ditolak || status.gagal)) {
+        _pollTimer?.cancel();
+      }
+    });
+
+    await LaporanWargaStore.perbaruiStatus(
+      id: id,
+      status: status.status,
+      statusPenanganan: status.statusPenanganan,
+      alasan:
+          status.analisisAi?['alasan']?.toString() ??
+          status.analisisAi?['catatan']?.toString() ??
+          status.hasilValidasi?['alasan_penolakan']?.toString(),
+      catatan:
+          status.analisisAi?['rekomendasi']?.toString() ??
+          status.analisisAi?['ringkasan']?.toString(),
+    );
+  }
+
+  void _jadwalkanMasukStatus() {
+    if (_transisi) return;
+    _transisi = true;
+    Future<void>.delayed(const Duration(milliseconds: 1700), () {
+      if (!mounted) return;
+      setState(() => _fase = _FaseLaporan.status);
+    });
   }
 
   @override
@@ -1744,81 +1781,786 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage> {
     super.dispose();
   }
 
+  String get _alasanPenolakan {
+    final s = _status;
+    if (s == null) return 'Foto laporan belum memenuhi kriteria validasi AI.';
+    return s.analisisAi?['alasan']?.toString() ??
+        s.analisisAi?['catatan']?.toString() ??
+        s.hasilValidasi?['alasan_penolakan']?.toString() ??
+        s.hasilValidasi?['catatan']?.toString() ??
+        'Foto laporan belum memenuhi kriteria validasi AI. Silakan kirim ulang dengan foto yang lebih jelas.';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final current = _status?.status;
-    final statusText = switch (current) {
-      'diajukan' => 'Laporan tersimpan; menunggu validasi AI.',
-      'diproses_ai' => 'Foto sedang divalidasi AI.',
-      'gagal_validasi' => 'Validasi teknis gagal. Silakan coba lagi nanti.',
-      'diterima' => 'Laporan diterima untuk ditindaklanjuti.',
-      'ditolak' => 'Laporan ditolak berdasarkan hasil validasi foto.',
-      'diproses' => 'Laporan sedang ditindaklanjuti Dishub.',
-      'selesai' => 'Tindak lanjut laporan selesai.',
-      _ => 'Laporan tersimpan. Status validasi sedang diperbarui.',
+    final body = switch (_fase) {
+      _FaseLaporan.memvalidasi => _buildMemvalidasi(),
+      _FaseLaporan.berhasil => _buildBerhasil(),
+      _FaseLaporan.ditolak => _buildDitolak(),
+      _FaseLaporan.gagal => _buildGagal(),
+      _FaseLaporan.status => _buildStatus(),
     };
+
     return Scaffold(
       backgroundColor: AppColors.card,
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.cloud_done_outlined,
-                  size: 84,
-                  color: _cTerang,
+      appBar: AppBar(
+        backgroundColor: AppColors.card,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.ink),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(
+          _fase == _FaseLaporan.status ? 'Status Laporan' : 'Validasi Laporan',
+          style: GoogleFonts.poppins(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+          ),
+        ),
+        centerTitle: true,
+      ),
+      body: SafeArea(child: body),
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Fase validasi AI
+  // ---------------------------------------------------------------
+
+  Widget _buildMemvalidasi() {
+    final lewat = DateTime.now().difference(_mulaiValidasi ?? DateTime.now());
+    final lama = lewat.inSeconds > 45;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 96,
+              height: 96,
+              decoration: BoxDecoration(
+                color: AppColors.brand.withValues(alpha: .09),
+                shape: BoxShape.circle,
+              ),
+              child: const Center(
+                child: SizedBox(
+                  width: 46,
+                  height: 46,
+                  child: CircularProgressIndicator(strokeWidth: 3.5),
                 ),
-                const SizedBox(height: 18),
-                Text(
-                  'Laporan Tersimpan',
-                  style: GoogleFonts.poppins(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.brand,
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'AI sedang mendeteksi foto laporan',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                color: AppColors.brand,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              lama
+                  ? 'Validasi membutuhkan waktu lebih lama dari biasanya. '
+                      'Halaman ini akan terus memperbarui status secara otomatis.'
+                  : 'Mohon tunggu sebentar. Foto laporanmu sedang diperiksa '
+                      'untuk memastikan kondisi penerangan jalan.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 12.5,
+                color: AppColors.muted,
+                height: 1.55,
+              ),
+            ),
+            const SizedBox(height: 26),
+            _kartuInfo(
+              icon: Icons.photo_camera_outlined,
+              judul: 'Laporan sudah tersimpan',
+              isi: 'ID laporan: ${widget.idLaporan ?? '-'}',
+            ),
+            const SizedBox(height: 12),
+            _kartuInfo(
+              icon: Icons.auto_awesome_outlined,
+              judul: 'Validasi otomatis',
+              isi: 'Hasil AI akan muncul di sini dan dikirim sebagai notifikasi.',
+            ),
+            if (lama) ...[
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton.icon(
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(
+                    'Periksa lagi',
+                    style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.brand,
+                    side: BorderSide(color: AppColors.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  'Terima kasih sudah membantu memetakan titik gelap di Indramayu. '
-                  '$statusText',
-                  textAlign: TextAlign.center,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBerhasil() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 96,
+              height: 96,
+              decoration: const BoxDecoration(
+                color: Color(0x1A1E8E6B),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.verified_rounded,
+                size: 54,
+                color: Color(0xFF1E8E6B),
+              ),
+            ),
+            const SizedBox(height: 22),
+            Text(
+              'Laporan berhasil tervalidasi',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: AppColors.brand,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Foto laporanmu lolos validasi AI. Kamu akan diarahkan ke halaman '
+              'status untuk melihat progres penanganan dari Dishub.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 12.5,
+                color: AppColors.muted,
+                height: 1.55,
+              ),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: 150,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: const LinearProgressIndicator(
+                  minHeight: 5,
+                  backgroundColor: Color(0x1A1E8E6B),
+                  color: Color(0xFF1E8E6B),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDitolak() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 92,
+              height: 92,
+              decoration: const BoxDecoration(
+                color: Color(0x1AD92745),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.cancel_rounded,
+                size: 52,
+                color: Color(0xFFD92745),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Laporan ditolak AI',
+              style: GoogleFonts.poppins(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFFD92745),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _alasanPenolakan,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 12.5,
+                color: AppColors.muted,
+                height: 1.55,
+              ),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.brandFill,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: Text(
+                  'Kembali & perbaiki foto',
                   style: GoogleFonts.poppins(
-                    fontSize: 13,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGagal() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.warning_amber_rounded,
+              size: 76,
+              color: Color(0xFFC27605),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Validasi AI gagal',
+              style: GoogleFonts.poppins(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                color: AppColors.brand,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Laporanmu tetap tersimpan. Validasi teknis akan dicoba ulang oleh sistem.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 12.5,
+                color: AppColors.muted,
+                height: 1.55,
+              ),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.brandFill,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: Text(
+                  'Kembali',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Halaman status dengan progres asli dari backend
+  // ---------------------------------------------------------------
+
+  Widget _buildStatus() {
+    final s = _status;
+    if (s == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final warna = _warnaStatus(s);
+    final progres = s.progres.whereType<Map>().toList();
+
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    warna.withValues(alpha: .14),
+                    AppColors.surface,
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: warna.withValues(alpha: .25)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: warna.withValues(alpha: .15),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(_ikonStatus(s), color: warna, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _labelStatus(s),
+                              style: GoogleFonts.poppins(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: warna,
+                              ),
+                            ),
+                            Text(
+                              s.idLaporan.isEmpty ? '-' : s.idLaporan,
+                              style: GoogleFonts.poppins(
+                                fontSize: 10.5,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!s.selesai && !s.ditolak && !s.gagal)
+                        SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: warna,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    _deskripsiStatus(s),
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: AppColors.ink,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Progres penanganan',
+              style: GoogleFonts.poppins(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (progres.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Text(
+                  'Belum ada riwayat progres. Status akan diperbarui otomatis.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11.5,
                     color: AppColors.muted,
-                    height: 1.5,
                   ),
                 ),
-                const SizedBox(height: 26),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.brandFill,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+              )
+            else
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < progres.length; i++)
+                      _itemProgres(
+                        progres[i].cast<String, dynamic>(),
+                        terakhir: i == progres.length - 1,
                       ),
+                  ],
+                ),
+              ),
+            if (s.fotoBukti.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Text(
+                'Foto bukti perbaikan',
+                style: GoogleFonts.poppins(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: _fotoDariBase64(s.fotoBukti),
+              ),
+            ],
+            const SizedBox(height: 18),
+            _kartuInfo(
+              icon: Icons.location_on_outlined,
+              judul: 'Lokasi',
+              isi: s.keteranganLokasi.isEmpty
+                  ? 'Lokasi tidak tersedia'
+                  : s.keteranganLokasi,
+            ),
+            if (s.kategori.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _kartuInfo(
+                icon: Icons.category_outlined,
+                judul: 'Kategori laporan',
+                isi: _labelKategori(s.kategori),
+              ),
+            ],
+            if (s.catatanPenanganan.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _kartuInfo(
+                icon: Icons.notes_outlined,
+                judul: 'Catatan perbaikan Dishub',
+                isi: s.catatanPenanganan,
+              ),
+            ],
+            if (s.kondisiPenerangan.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _kartuInfo(
+                icon: Icons.lightbulb_outline,
+                judul: 'Kondisi penerangan setelah perbaikan',
+                isi: _labelKondisi(s.kondisiPenerangan),
+              ),
+            ],
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.brandFill,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: Text(
+                  'Kembali',
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _itemProgres(Map<String, dynamic> item, {required bool terakhir}) {
+    final judul = (item['judul'] ?? 'Progres laporan').toString();
+    final deskripsi = (item['deskripsi'] ?? '').toString();
+    final waktu = DateTime.tryParse(
+      (item['tanggal_progres'] ?? item['created_at'] ?? '').toString(),
+    );
+    final warna = terakhir ? AppColors.brandFill : const Color(0xFF1E8E6B);
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Column(
+          children: [
+            Container(
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(color: warna, shape: BoxShape.circle),
+              child: Icon(
+                terakhir ? Icons.radio_button_checked : Icons.check,
+                size: 12,
+                color: Colors.white,
+              ),
+            ),
+            if (!terakhir)
+              Container(
+                width: 2,
+                height: 40,
+                color: const Color(0xFF1E8E6B).withValues(alpha: .25),
+              ),
+          ],
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: terakhir ? 10 : 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  judul,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                if (deskripsi.isNotEmpty)
+                  Text(
+                    deskripsi,
+                    style: GoogleFonts.poppins(
+                      fontSize: 10.5,
+                      color: AppColors.muted,
+                      height: 1.35,
                     ),
+                  ),
+                if (waktu != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      'Kembali',
+                      labelWaktu(waktu),
                       style: GoogleFonts.poppins(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 9.5,
+                        color: AppColors.muted,
                       ),
                     ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kartuInfo({
+    required IconData icon,
+    required String judul,
+    required String isi,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: AppColors.brand),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  judul,
+                  style: GoogleFonts.poppins(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  isi,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: AppColors.ink,
+                    height: 1.4,
                   ),
                 ),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
+
+  Widget _fotoDariBase64(String raw) {
+    try {
+      var b64 = raw;
+      if (b64.contains(',')) b64 = b64.substring(b64.indexOf(',') + 1);
+      final bytes = base64Decode(b64.trim());
+      return Image.memory(
+        bytes,
+        width: double.infinity,
+        height: 190,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
+    } catch (_) {
+      if (raw.startsWith('http')) {
+        return Image.network(
+          raw,
+          width: double.infinity,
+          height: 190,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        );
+      }
+      return const SizedBox.shrink();
+    }
+  }
+
+  String _labelStatus(StatusLaporan s) {
+    if (s.status == 'diajukan' || s.status == 'diproses_ai') {
+      return 'Laporan sedang divalidasi';
+    }
+    if (s.status == 'ditolak') return 'Laporan ditolak AI';
+    if (s.status == 'gagal_validasi') return 'Validasi AI gagal';
+    switch (s.statusPenanganan) {
+      case 'dalam_penanganan':
+        return 'Dalam penanganan';
+      case 'menunggu_verifikasi':
+        return 'Menunggu validasi bukti';
+      case 'selesai_ditangani':
+        return 'Selesai ditangani';
+      case 'perlu_penanganan':
+        return 'Perlu penanganan';
+    }
+    return switch (s.status) {
+      'diterima' => 'Diterima AI',
+      'diproses' => 'Diproses Dishub',
+      'selesai' => 'Selesai ditangani',
+      _ => 'Menunggu validasi',
+    };
+  }
+
+  String _deskripsiStatus(StatusLaporan s) {
+    if (s.status == 'ditolak') return _alasanPenolakan;
+    if (s.status == 'gagal_validasi') {
+      return 'Validasi teknis gagal. Laporan tetap tersimpan dan akan dicoba ulang.';
+    }
+    switch (s.statusPenanganan) {
+      case 'dalam_penanganan':
+        return 'Petugas Dishub sedang menangani laporan ini. Progres terbaru akan muncul di bawah.';
+      case 'menunggu_verifikasi':
+        return 'Bukti perbaikan sudah diunggah dan sedang divalidasi AI sebelum laporan ditutup.';
+      case 'selesai_ditangani':
+        return 'Perbaikan telah selesai ditangani. Terima kasih sudah membantu warga Indramayu.';
+      case 'perlu_penanganan':
+        return 'Laporan sudah diterima dan menunggu dijadwalkan untuk penanganan Dishub.';
+    }
+    return switch (s.status) {
+      'diajukan' || 'diproses_ai' =>
+        'Foto laporan sedang diperiksa oleh AI. Status akan diperbarui otomatis.',
+      'diterima' =>
+        'Laporan lolos validasi AI dan siap ditindaklanjuti Dishub.',
+      'diproses' =>
+        'Dishub sedang menindaklanjuti laporanmu.',
+      'selesai' =>
+        'Tindak lanjut laporanmu telah selesai. Terima kasih sudah membantu!',
+      _ => 'Status laporan sedang diperbarui.',
+    };
+  }
+
+  Color _warnaStatus(StatusLaporan s) {
+    if (s.status == 'ditolak') return const Color(0xFFD92745);
+    if (s.status == 'gagal_validasi') return const Color(0xFFC27605);
+    if (s.selesai) return const Color(0xFF1E8E6B);
+    if (s.statusPenanganan == 'dalam_penanganan' || s.status == 'diproses') {
+      return const Color(0xFF2C6BB3);
+    }
+    return const Color(0xFF1E8E6B);
+  }
+
+  IconData _ikonStatus(StatusLaporan s) {
+    if (s.status == 'ditolak') return Icons.cancel_rounded;
+    if (s.status == 'gagal_validasi') return Icons.warning_amber_rounded;
+    if (s.selesai) return Icons.task_alt_rounded;
+    if (s.statusPenanganan == 'dalam_penanganan' || s.status == 'diproses') {
+      return Icons.engineering_rounded;
+    }
+    if (s.menungguAI) return Icons.auto_awesome;
+    return Icons.verified_rounded;
+  }
+
+  String _labelKategori(String kategori) {
+    return switch (kategori) {
+      'pju_mati_total' => 'PJU mati total',
+      'pju_redup_kedip' => 'PJU redup / kedip',
+      'tiang_roboh_rusak' => 'Tiang roboh / rusak',
+      'belum_ada_jaringan' => 'Belum ada jaringan PJU',
+      'lainnya' => 'Lainnya',
+      _ => kategori,
+    };
+  }
+
+  String _labelKondisi(String kondisi) {
+    return switch (kondisi) {
+      'gelap' => 'Gelap / bermasalah',
+      'redup' => 'Redup',
+      'baik' || 'terang' => 'Baik / terang',
+      _ => kondisi,
+    };
+  }
 }
+

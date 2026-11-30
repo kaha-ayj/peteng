@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/auth_api.dart';
+import '../services/push_notifikasi.dart';
 import '../theme/app_theme.dart';
 import 'laporan_saya_page.dart';
 import 'login.dart';
@@ -74,6 +75,7 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() => _pushNotification = value);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_prefNotif, value);
+    await PushNotifikasi.setAktif(value);
   }
 
   Future<void> _setDarkTheme(bool value) async {
