@@ -449,6 +449,9 @@ class _LaporPageState extends State<LaporPage> {
           deskripsi: _keteranganC.text.trim(),
           lokasi: _alamat ?? '',
           tingkat: _tingkatDipilih,
+          fotoBase64: _fotoBytes != null ? base64Encode(_fotoBytes!) : null,
+          latitude: _pos?.latitude,
+          longitude: _pos?.longitude,
         );
         if (!mounted) return;
         Navigator.of(context).pushReplacement(
@@ -1719,7 +1722,20 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage> {
     final id = widget.idLaporan;
     if (id == null || id.isEmpty) return;
     final status = await LaporanApi.ambilStatus(id);
-    if (mounted && status != null) setState(() => _status = status);
+    if (mounted && status != null) {
+      setState(() => _status = status);
+      await LaporanWargaStore.perbaruiStatus(
+        id: id,
+        status: status.status,
+        alasan:
+            status.analisisAi?['alasan']?.toString() ??
+            status.analisisAi?['catatan']?.toString() ??
+            status.hasilValidasi?['alasan_penolakan']?.toString(),
+        catatan:
+            status.analisisAi?['rekomendasi']?.toString() ??
+            status.analisisAi?['ringkasan']?.toString(),
+      );
+    }
   }
 
   @override

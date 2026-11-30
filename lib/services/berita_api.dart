@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../pages/api_config.dart';
-import '../pages/laporan_api.dart' show kLaporanPath;
+import '../pages/laporan_api.dart' show kLaporanPath, LaporanApi;
 
 /// Satu berita wilayah Indramayu hasil tarikan dari web (Google News RSS).
 class BeritaItem {
@@ -33,6 +33,12 @@ class LaporanWargaItem {
     required this.lokasi,
     required this.tingkat,
     required this.waktu,
+    this.status = 'diajukan',
+    this.alasanPenolakan,
+    this.catatanAi,
+    this.fotoBase64,
+    this.latitude,
+    this.longitude,
   });
 
   final String id;
@@ -41,6 +47,34 @@ class LaporanWargaItem {
   final String lokasi;
   final int tingkat;
   final DateTime waktu;
+  final String status;
+  final String? alasanPenolakan;
+  final String? catatanAi;
+  final String? fotoBase64;
+  final double? latitude;
+  final double? longitude;
+
+  bool get isDitolak => status.toLowerCase() == 'ditolak';
+
+  bool get isDiterima =>
+      status.toLowerCase() == 'diterima' ||
+      status.toLowerCase() == 'diproses' ||
+      status.toLowerCase() == 'selesai';
+
+  bool get isMenunggu =>
+      status.toLowerCase() == 'diajukan' ||
+      status.toLowerCase() == 'diproses_ai' ||
+      status.toLowerCase() == 'gagal_validasi';
+
+  String get labelStatus => switch (status.toLowerCase()) {
+    'diterima' => 'Diterima AI',
+    'ditolak' => 'Ditolak AI',
+    'diproses_ai' => 'Validasi AI',
+    'diproses' => 'Diproses Dishub',
+    'selesai' => 'Selesai',
+    'gagal_validasi' => 'Validasi Gagal',
+    _ => 'Menunggu Validasi',
+  };
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -49,22 +83,84 @@ class LaporanWargaItem {
     'lokasi': lokasi,
     'tingkat': tingkat,
     'waktu': waktu.toIso8601String(),
+    'status': status,
+    if (alasanPenolakan != null) 'alasan_penolakan': alasanPenolakan,
+    if (catatanAi != null) 'catatan_ai': catatanAi,
+    if (fotoBase64 != null) 'foto_base64': fotoBase64,
+    if (latitude != null) 'latitude': latitude,
+    if (longitude != null) 'longitude': longitude,
   };
 
   factory LaporanWargaItem.fromJson(Map<String, dynamic> json) {
     final waktuRaw =
         json['waktu'] ?? json['created_at'] ?? json['createdAt'] ?? '';
+    final lap = json['laporan'] is Map ? json['laporan'] as Map : json;
+    final validasi = json['hasil_validasi_ai'] is Map
+        ? json['hasil_validasi_ai'] as Map
+        : (json['validasi_ai'] is Map ? json['validasi_ai'] as Map : null);
+    final analisis = validasi?['analisis_ai'] is Map
+        ? validasi!['analisis_ai'] as Map
+        : (json['analisis_ai'] is Map ? json['analisis_ai'] as Map : null);
+
+    final statusRaw = (lap['status'] ?? json['status'] ?? 'diajukan')
+        .toString()
+        .toLowerCase();
+
+    final alasan =
+        (analisis?['alasan'] ??
+                analisis?['catatan'] ??
+                validasi?['alasan_penolakan'] ??
+                json['alasan_penolakan'] ??
+                json['alasan'] ??
+                json['catatan'])
+            ?.toString();
+
+    final catatan =
+        (analisis?['rekomendasi'] ??
+                analisis?['ringkasan'] ??
+                validasi?['catatan'] ??
+                json['catatan_ai'])
+            ?.toString();
+
     return LaporanWargaItem(
-      id: (json['id'] ?? json['id_laporan'] ?? '').toString(),
-      kategori: (json['kategori'] ?? 'Laporan Warga').toString(),
-      deskripsi: (json['deskripsi'] ?? json['keterangan'] ?? '').toString(),
-      lokasi: (json['lokasi'] ?? json['keterangan_lokasi'] ?? '').toString(),
+      id:
+          (lap['id'] ??
+                  lap['id_laporan'] ??
+                  json['id'] ??
+                  json['id_laporan'] ??
+                  '')
+              .toString(),
+      kategori: (lap['kategori'] ?? json['kategori'] ?? 'Laporan Warga')
+          .toString(),
+      deskripsi:
+          (lap['deskripsi'] ??
+                  lap['keterangan'] ??
+                  json['deskripsi'] ??
+                  json['keterangan'] ??
+                  '')
+              .toString(),
+      lokasi:
+          (lap['lokasi'] ??
+                  lap['keterangan_lokasi'] ??
+                  json['lokasi'] ??
+                  json['keterangan_lokasi'] ??
+                  '')
+              .toString(),
       tingkat:
           int.tryParse(
-            '${json['tingkat'] ?? json['tingkat_kegelapan'] ?? 0}',
+            '${lap['tingkat'] ?? lap['tingkat_kegelapan'] ?? json['tingkat'] ?? json['tingkat_kegelapan'] ?? 0}',
           ) ??
           0,
       waktu: DateTime.tryParse(waktuRaw.toString()) ?? DateTime.now(),
+      status: statusRaw,
+      alasanPenolakan: alasan,
+      catatanAi: catatan,
+      fotoBase64: (json['foto_base64'] ?? lap['foto'] ?? json['foto'])
+          ?.toString(),
+      latitude: double.tryParse('${lap['latitude'] ?? json['latitude'] ?? ''}'),
+      longitude: double.tryParse(
+        '${lap['longitude'] ?? json['longitude'] ?? ''}',
+      ),
     );
   }
 }
@@ -551,7 +647,7 @@ class LaporanWargaStore {
   LaporanWargaStore._();
 
   static const String _prefKey = 'laporan_warga_lokal';
-  static const int _maks = 20;
+  static const int _maks = 30;
 
   static Future<void> simpan({
     required String id,
@@ -559,20 +655,46 @@ class LaporanWargaStore {
     required String deskripsi,
     required String lokasi,
     required int tingkat,
+    String status = 'diajukan',
+    String? alasanPenolakan,
+    String? catatanAi,
+    String? fotoBase64,
+    double? latitude,
+    double? longitude,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final daftar = prefs.getStringList(_prefKey) ?? <String>[];
       final item = LaporanWargaItem(
-        id: id,
+        id: id.isNotEmpty ? id : 'LPR-${DateTime.now().millisecondsSinceEpoch}',
         kategori: kategori,
         deskripsi: deskripsi,
         lokasi: lokasi,
         tingkat: tingkat,
         waktu: DateTime.now(),
+        status: status,
+        alasanPenolakan: alasanPenolakan,
+        catatanAi: catatanAi,
+        fotoBase64: fotoBase64,
+        latitude: latitude,
+        longitude: longitude,
       );
 
-      daftar.insert(0, jsonEncode(item.toJson()));
+      final idx = daftar.indexWhere((raw) {
+        try {
+          final m = jsonDecode(raw);
+          return m is Map && m['id']?.toString() == item.id;
+        } catch (_) {
+          return false;
+        }
+      });
+
+      if (idx >= 0) {
+        daftar[idx] = jsonEncode(item.toJson());
+      } else {
+        daftar.insert(0, jsonEncode(item.toJson()));
+      }
+
       if (daftar.length > _maks) {
         daftar.removeRange(_maks, daftar.length);
       }
@@ -580,6 +702,44 @@ class LaporanWargaStore {
     } on Exception {
       // Riwayat lokal hanya pelengkap; kegagalan menyimpan tidak fatal.
     }
+  }
+
+  static Future<void> perbaruiStatus({
+    required String id,
+    required String status,
+    String? alasan,
+    String? catatan,
+  }) async {
+    if (id.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final daftar = prefs.getStringList(_prefKey) ?? <String>[];
+      var diubah = false;
+
+      for (var i = 0; i < daftar.length; i++) {
+        try {
+          final m = jsonDecode(daftar[i]);
+          if (m is Map &&
+              (m['id']?.toString() == id ||
+                  m['id_laporan']?.toString() == id)) {
+            m['status'] = status;
+            if (alasan != null && alasan.isNotEmpty) {
+              m['alasan_penolakan'] = alasan;
+            }
+            if (catatan != null && catatan.isNotEmpty) {
+              m['catatan_ai'] = catatan;
+            }
+            daftar[i] = jsonEncode(m);
+            diubah = true;
+            break;
+          }
+        } catch (_) {}
+      }
+
+      if (diubah) {
+        await prefs.setStringList(_prefKey, daftar);
+      }
+    } catch (_) {}
   }
 
   static Future<List<LaporanWargaItem>> bacaLokal() async {
@@ -606,10 +766,59 @@ class LaporanWargaStore {
   }
 
   /// Coba ambil dari server, kalau tidak tersedia pakai simpanan lokal.
-  static Future<List<LaporanWargaItem>> ambil() async {
+  /// Bila [sinkronkanStatus] true, status laporan yang masih menunggu akan
+  /// dicek ke API status.
+  static Future<List<LaporanWargaItem>> ambil({
+    bool sinkronkanStatus = false,
+  }) async {
     final server = await _ambilServer();
-    if (server.isNotEmpty) return server;
-    return bacaLokal();
+    final lokal = await bacaLokal();
+
+    List<LaporanWargaItem> hasil;
+    if (server.isEmpty) {
+      hasil = lokal;
+    } else {
+      final serverIds = server.map((e) => e.id).toSet();
+      hasil = <LaporanWargaItem>[...server];
+      for (final l in lokal) {
+        if (!serverIds.contains(l.id)) {
+          hasil.add(l);
+        }
+      }
+      hasil.sort((a, b) => b.waktu.compareTo(a.waktu));
+    }
+
+    if (sinkronkanStatus && hasil.isNotEmpty) {
+      await _sinkronkanDenganApi(hasil);
+      return bacaLokal();
+    }
+
+    return hasil;
+  }
+
+  static Future<void> _sinkronkanDenganApi(
+    List<LaporanWargaItem> daftar,
+  ) async {
+    for (final item in daftar) {
+      if (item.id.isNotEmpty && item.isMenunggu) {
+        try {
+          final s = await LaporanApi.ambilStatus(item.id);
+          if (s != null && s.status != item.status) {
+            await perbaruiStatus(
+              id: item.id,
+              status: s.status,
+              alasan:
+                  s.analisisAi?['alasan']?.toString() ??
+                  s.analisisAi?['catatan']?.toString() ??
+                  s.hasilValidasi?['alasan_penolakan']?.toString(),
+              catatan:
+                  s.analisisAi?['rekomendasi']?.toString() ??
+                  s.analisisAi?['ringkasan']?.toString(),
+            );
+          }
+        } catch (_) {}
+      }
+    }
   }
 
   static Future<List<LaporanWargaItem>> _ambilServer() async {
@@ -617,30 +826,45 @@ class LaporanWargaStore {
       final token = await bacaToken();
       if (token == null || token.isEmpty) return const [];
 
-      final res = await http
-          .get(
-            Uri.parse('$kApiBaseUrl$kLaporanPath'),
-            headers: {
-              'Accept': 'application/json',
-              'Authorization': 'Bearer $token',
-            },
-          )
-          .timeout(const Duration(seconds: 12));
+      final candidatePaths = [
+        kLaporanPath,
+        '$kLaporanPath/riwayat',
+        '$kLaporanPath/saya',
+      ];
 
-      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+      for (final path in candidatePaths) {
+        try {
+          final res = await http
+              .get(
+                Uri.parse('$kApiBaseUrl$path'),
+                headers: {
+                  'Accept': 'application/json',
+                  'Authorization': 'Bearer $token',
+                },
+              )
+              .timeout(const Duration(seconds: 10));
 
-      final decoded = jsonDecode(res.body);
-      final raw = decoded is List
-          ? decoded
-          : decoded is Map
-          ? (decoded['data'] ?? decoded['laporan'])
-          : null;
-      if (raw is! List) return const [];
+          if (res.statusCode < 200 || res.statusCode >= 300) continue;
 
-      return raw
-          .whereType<Map>()
-          .map((m) => LaporanWargaItem.fromJson(Map<String, dynamic>.from(m)))
-          .toList();
+          final decoded = jsonDecode(res.body);
+          final raw = decoded is List
+              ? decoded
+              : decoded is Map
+              ? (decoded['data'] ?? decoded['laporan'])
+              : null;
+          if (raw is! List || raw.isEmpty) continue;
+
+          return raw
+              .whereType<Map>()
+              .map(
+                (m) => LaporanWargaItem.fromJson(Map<String, dynamic>.from(m)),
+              )
+              .toList();
+        } catch (_) {
+          continue;
+        }
+      }
+      return const [];
     } on Exception {
       return const [];
     }

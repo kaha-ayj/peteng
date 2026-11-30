@@ -8,7 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/auth_api.dart';
 import '../theme/app_theme.dart';
+import 'laporan_saya_page.dart';
 import 'login.dart';
+import 'ubah_data_diri_page.dart';
+import 'ubah_kata_sandi_page.dart';
 
 Color get _brand => AppColors.brand;
 Color get _brandFill => AppColors.brandFill;
@@ -108,10 +111,6 @@ class _ProfilePageState extends State<ProfilePage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  void _comingSoon(String fitur) {
-    _info('Fitur $fitur belum tersedia. Nantikan pembaruan berikutnya ya.');
   }
 
   Future<void> _pickAvatar() async {
@@ -469,19 +468,39 @@ class _ProfilePageState extends State<ProfilePage> {
                             icon: Icons.person_outline,
                             title: 'Ubah Data Diri',
                             subtitle: 'Nama, email, dan nomor telepon',
-                            onTap: () => _comingSoon('ubah data diri'),
+                            onTap: () async {
+                              final updated = await Navigator.of(context)
+                                  .push<bool>(
+                                    MaterialPageRoute(
+                                      builder: (_) => const UbahDataDiriPage(),
+                                    ),
+                                  );
+                              if (updated == true) _loadProfile();
+                            },
                           ),
                           _menuTile(
                             icon: Icons.lock_outline,
                             title: 'Ubah Kata Sandi',
                             subtitle: 'Perbarui kata sandi akunmu',
-                            onTap: () => _comingSoon('ubah kata sandi'),
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const UbahKataSandiPage(),
+                                ),
+                              );
+                            },
                           ),
                           _menuTile(
                             icon: Icons.assignment_outlined,
                             title: 'Laporan Saya',
                             subtitle: 'Riwayat laporan yang sudah dikirim',
-                            onTap: () => _comingSoon('laporan saya'),
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const LaporanSayaPage(),
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ),
