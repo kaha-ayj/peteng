@@ -283,7 +283,9 @@ class _ActionPill extends StatelessWidget {
                 icon: Icons.checklist_outlined,
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const LaporanSayaPage()),
+                    MaterialPageRoute(
+                      builder: (_) => const LaporanSayaPage(roadmap: true),
+                    ),
                   );
                 },
               ),

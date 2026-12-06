@@ -11,7 +11,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('halaman Laporan Saya tampil dengan filter chips', (tester) async {
+  testWidgets('halaman Laporan Saya tampil dengan filter chips', (
+    tester,
+  ) async {
     await LaporanWargaStore.simpan(
       id: 'LPR-TEST-1',
       kategori: 'Lampu Padam',
@@ -32,6 +34,54 @@ void main() {
     expect(find.text('Ditolak AI'), findsWidgets);
   });
 
+  testWidgets(
+    'halaman Status Laporan menampilkan milestone penanganan Dishub',
+    (tester) async {
+      await LaporanWargaStore.simpan(
+        id: 'LPR-TEST-2',
+        kategori: 'Jalan Gelap',
+        deskripsi: 'Lampu padam',
+        lokasi: 'Jl. Contoh Indramayu',
+        tingkat: 2,
+        status: 'diterima',
+      );
+      await LaporanWargaStore.perbaruiStatus(
+        id: 'LPR-TEST-2',
+        status: 'diproses',
+        statusPenanganan: 'dalam_penanganan',
+      );
+
+      // Laporan yang ditolak AI tidak boleh masuk roadmap.
+      await LaporanWargaStore.simpan(
+        id: 'LPR-TEST-3',
+        kategori: 'Laporan Tidak Valid',
+        deskripsi: 'Foto buram',
+        lokasi: 'Jl. Contoh Indramayu',
+        tingkat: 1,
+        status: 'ditolak',
+        alasanPenolakan: 'Foto terlalu buram',
+      );
+
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        const MaterialApp(home: LaporanSayaPage(roadmap: true)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Status Laporan'), findsOneWidget);
+      expect(find.text('Menunggu tindak lanjut dari Dishub'), findsOneWidget);
+      expect(find.text('Sedang ditangani'), findsOneWidget);
+      expect(find.text('Sudah ditangani'), findsOneWidget);
+      expect(find.text('Jalan Gelap'), findsOneWidget);
+      expect(find.text('Laporan Tidak Valid'), findsNothing);
+    },
+  );
+
   testWidgets('halaman Ubah Data Diri tampil form', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: UbahDataDiriPage()));
     await tester.pumpAndSettle();
@@ -43,7 +93,9 @@ void main() {
     expect(find.text('Simpan Perubahan'), findsOneWidget);
   });
 
-  testWidgets('halaman Ubah Kata Sandi tampil form dan validasi', (tester) async {
+  testWidgets('halaman Ubah Kata Sandi tampil form dan validasi', (
+    tester,
+  ) async {
     await tester.pumpWidget(const MaterialApp(home: UbahKataSandiPage()));
     await tester.pumpAndSettle();
 

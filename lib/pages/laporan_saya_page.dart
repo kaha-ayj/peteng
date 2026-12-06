@@ -12,7 +12,12 @@ import 'lapor.dart';
 import 'laporan_api.dart';
 
 class LaporanSayaPage extends StatefulWidget {
-  const LaporanSayaPage({super.key});
+  const LaporanSayaPage({super.key, this.roadmap = false});
+
+  /// Mode roadmap menampilkan milestone penanganan Dishub pada tiap kartu.
+  /// Hanya laporan yang sudah lolos validasi AI dan masuk ke Dishub yang
+  /// ditampilkan. Dipakai oleh ikon checklist di Home.
+  final bool roadmap;
 
   @override
   State<LaporanSayaPage> createState() => _LaporanSayaPageState();
@@ -63,8 +68,12 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
   }
 
   List<LaporanWargaItem> get _filteredList {
-    if (_filterIndex == 0) return _daftar;
-    return _daftar.where((item) {
+    var daftar = _daftar;
+    if (widget.roadmap) {
+      daftar = daftar.where(_sudahMasukDishub).toList();
+    }
+    if (_filterIndex == 0) return daftar;
+    return daftar.where((item) {
       switch (_filterIndex) {
         case 1: // Diterima
           return item.isDiterima &&
@@ -79,6 +88,40 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
           return true;
       }
     }).toList();
+  }
+
+  /// Laporan dianggap sudah masuk penanganan Dishub setelah lolos validasi AI.
+  /// Laporan yang ditolak / masih divalidasi tidak masuk roadmap.
+  bool _sudahMasukDishub(LaporanWargaItem item) {
+    final status = item.status.toLowerCase();
+    final penanganan = item.statusPenanganan.toLowerCase();
+
+    return penanganan == 'perlu_penanganan' ||
+        penanganan == 'dalam_penanganan' ||
+        penanganan == 'menunggu_verifikasi' ||
+        penanganan == 'selesai_ditangani' ||
+        status == 'diterima' ||
+        status == 'diproses' ||
+        status == 'selesai';
+  }
+
+  /// 0 = Menunggu tindak lanjut dari Dishub,
+  /// 1 = Sedang ditangani,
+  /// 2 = Sudah ditangani.
+  int _milestoneIndex(LaporanWargaItem item) {
+    final status = item.status.toLowerCase();
+    final penanganan = item.statusPenanganan.toLowerCase();
+
+    if (penanganan == 'selesai_ditangani' || status == 'selesai') return 2;
+    if (penanganan == 'menunggu_verifikasi') return 2;
+    if (penanganan == 'dalam_penanganan' || status == 'diproses') return 1;
+    return 0;
+  }
+
+  bool _milestoneSelesai(LaporanWargaItem item) {
+    final status = item.status.toLowerCase();
+    final penanganan = item.statusPenanganan.toLowerCase();
+    return penanganan == 'selesai_ditangani' || status == 'selesai';
   }
 
   @override
@@ -109,7 +152,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
             onPressed: () => Navigator.of(context).maybePop(),
           ),
           title: Text(
-            'Laporan Saya',
+            widget.roadmap ? 'Status Laporan' : 'Laporan Saya',
             style: GoogleFonts.poppins(
               color: AppColors.brand,
               fontSize: 18,
@@ -129,7 +172,10 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildFilterChips(),
+              if (widget.roadmap)
+                _buildRoadmapHeader(filtered.length)
+              else
+                _buildFilterChips(),
               const SizedBox(height: 8),
               Expanded(
                 child: _loading
@@ -199,7 +245,53 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
     );
   }
 
+  Widget _buildRoadmapHeader(int jumlah) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppColors.brand.withValues(alpha: .1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(Icons.route_outlined, size: 18, color: AppColors.brand),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Penanganan Dishub',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                Text(
+                  jumlah == 0
+                      ? 'Belum ada laporan yang masuk penanganan.'
+                      : '$jumlah laporan sudah masuk penanganan Dishub.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    color: AppColors.muted,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEmptyState() {
+    final kosongRoadmap = widget.roadmap;
+
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 60),
@@ -213,7 +305,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
               shape: BoxShape.circle,
             ),
             child: Icon(
-              Icons.assignment_outlined,
+              kosongRoadmap ? Icons.route_outlined : Icons.assignment_outlined,
               size: 40,
               color: AppColors.brand,
             ),
@@ -221,9 +313,11 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
         ),
         const SizedBox(height: 20),
         Text(
-          _filterIndex == 0
-              ? 'Belum Ada Laporan'
-              : 'Tidak Ada Laporan di Kategori Ini',
+          kosongRoadmap
+              ? 'Belum Ada Laporan di Penanganan Dishub'
+              : (_filterIndex == 0
+                    ? 'Belum Ada Laporan'
+                    : 'Tidak Ada Laporan di Kategori Ini'),
           textAlign: TextAlign.center,
           style: GoogleFonts.poppins(
             fontSize: 16,
@@ -233,9 +327,12 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
         ),
         const SizedBox(height: 8),
         Text(
-          _filterIndex == 0
-              ? 'Laporan ruas jalan gelap yang kamu kirim akan tersimpan di sini beserta status validasi AI.'
-              : 'Belum ada laporan dengan filter status yang kamu pilih.',
+          kosongRoadmap
+              ? 'Laporan yang sudah lolos validasi AI dan masuk ke Dishub '
+                    'akan muncul di sini beserta progres penanganannya.'
+              : (_filterIndex == 0
+                    ? 'Laporan ruas jalan gelap yang kamu kirim akan tersimpan di sini beserta status validasi AI.'
+                    : 'Belum ada laporan dengan filter status yang kamu pilih.'),
           textAlign: TextAlign.center,
           style: GoogleFonts.poppins(
             fontSize: 12.5,
@@ -244,7 +341,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
           ),
         ),
         const SizedBox(height: 24),
-        if (_filterIndex == 0)
+        if (kosongRoadmap || _filterIndex == 0)
           Center(
             child: SizedBox(
               height: 44,
@@ -315,66 +412,91 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
               children: [
                 Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+                    Expanded(
                       child: Row(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(statusIcon, size: 13, color: statusColor),
-                          const SizedBox(width: 5),
-                          Text(
-                            statusText,
-                            style: GoogleFonts.poppins(
-                              color: statusColor,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusColor.withValues(alpha: .12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    statusIcon,
+                                    size: 13,
+                                    color: statusColor,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      statusText,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        color: statusColor,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    if (item.sudahDipublikasikan) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1E8E6B).withValues(alpha: .12),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.article_outlined,
-                              size: 12,
-                              color: Color(0xFF1E8E6B),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Artikel terbit',
-                              style: GoogleFonts.poppins(
-                                color: const Color(0xFF1E8E6B),
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
+                          if (item.sudahDipublikasikan) ...[
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(
+                                    0xFF1E8E6B,
+                                  ).withValues(alpha: .12),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.article_outlined,
+                                      size: 12,
+                                      color: Color(0xFF1E8E6B),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        'Artikel terbit',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.poppins(
+                                          color: const Color(0xFF1E8E6B),
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],
-                        ),
+                        ],
                       ),
-                    ],
-                    const Spacer(),
+                    ),
+                    const SizedBox(width: 8),
                     Text(
                       labelWaktu(item.waktu),
+                      maxLines: 1,
                       style: GoogleFonts.poppins(
                         fontSize: 10.5,
                         color: AppColors.muted,
@@ -442,7 +564,10 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
                   ),
                 ],
                 const SizedBox(height: 12),
-                _buildAiStatusBanner(item),
+                if (widget.roadmap)
+                  _buildMilestoneRoadmap(item)
+                else
+                  _buildAiStatusBanner(item),
                 const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -467,6 +592,171 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildMilestoneRoadmap(LaporanWargaItem item) {
+    final activeIndex = _milestoneIndex(item);
+    final selesai = _milestoneSelesai(item);
+
+    const labels = <String>[
+      'Menunggu tindak lanjut dari Dishub',
+      'Sedang ditangani',
+      'Sudah ditangani',
+    ];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceAlt,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stepWidth = constraints.maxWidth / 3;
+
+              return SizedBox(
+                height: 24,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned(
+                      left: stepWidth / 2,
+                      right: stepWidth / 2,
+                      top: 11,
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < 2; i++)
+                            Expanded(
+                              child: Container(
+                                height: 2,
+                                color: _milestoneLineColor(
+                                  i,
+                                  activeIndex,
+                                  selesai,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        for (var i = 0; i < 3; i++)
+                          SizedBox(
+                            width: stepWidth,
+                            child: Center(
+                              child: _milestoneDot(
+                                index: i,
+                                activeIndex: activeIndex,
+                                selesai: selesai,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < 3; i++)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: Text(
+                      labels[i],
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(
+                        fontSize: 9,
+                        height: 1.25,
+                        fontWeight: i == activeIndex
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: _milestoneTextColor(i, activeIndex, selesai),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (item.statusPenanganan.toLowerCase() == 'menunggu_verifikasi') ...[
+            const SizedBox(height: 8),
+            Text(
+              'Bukti perbaikan sedang divalidasi AI.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 9.5,
+                color: const Color(0xFFC27605),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Color _milestoneLineColor(int segment, int activeIndex, bool selesai) {
+    const hijau = Color(0xFF1E8E6B);
+    const biru = Color(0xFF2C6BB3);
+    if (selesai) return hijau;
+    if (segment < activeIndex) return hijau;
+    if (segment == activeIndex) return biru.withValues(alpha: .45);
+    return AppColors.border;
+  }
+
+  Color _milestoneTextColor(int index, int activeIndex, bool selesai) {
+    const hijau = Color(0xFF1E8E6B);
+    const biru = Color(0xFF2C6BB3);
+    if (index < activeIndex || (index == activeIndex && selesai)) return hijau;
+    if (index == activeIndex) return biru;
+    return AppColors.muted;
+  }
+
+  Widget _milestoneDot({
+    required int index,
+    required int activeIndex,
+    required bool selesai,
+  }) {
+    const hijau = Color(0xFF1E8E6B);
+    const biru = Color(0xFF2C6BB3);
+    final done = index < activeIndex || (index == activeIndex && selesai);
+    final active = index == activeIndex && !selesai;
+    final color = done ? hijau : (active ? biru : AppColors.muted);
+
+    return Container(
+      width: 22,
+      height: 22,
+      decoration: BoxDecoration(
+        color: done || active ? color : AppColors.surfaceAlt,
+        shape: BoxShape.circle,
+        border: done || active
+            ? null
+            : Border.all(color: color.withValues(alpha: .6), width: 1.5),
+        boxShadow: active
+            ? [
+                BoxShadow(
+                  color: color.withValues(alpha: .28),
+                  blurRadius: 6,
+                  spreadRadius: 2,
+                ),
+              ]
+            : null,
+      ),
+      child: Icon(
+        done ? Icons.check : Icons.circle,
+        size: done ? 13 : (active ? 8 : 7),
+        color: done || active ? Colors.white : color,
       ),
     );
   }
@@ -1016,9 +1306,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
               desc: () {
                 final deskripsi = (items[i]['deskripsi'] ?? '').toString();
                 final waktu = DateTime.tryParse(
-                  (items[i]['tanggal_progres'] ??
-                          items[i]['created_at'] ??
-                          '')
+                  (items[i]['tanggal_progres'] ?? items[i]['created_at'] ?? '')
                       .toString(),
                 );
                 final bagian = <String>[
@@ -1108,7 +1396,9 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
             ),
             if (selesai)
               _timelineStep(
-                title: terbit ? 'Artikel Perbaikan Terbit' : 'Publikasi Artikel',
+                title: terbit
+                    ? 'Artikel Perbaikan Terbit'
+                    : 'Publikasi Artikel',
                 desc: terbit
                     ? 'Artikel perbaikan sudah terbit dan bisa dibaca semua warga.'
                     : 'Menunggu Dishub menerbitkan artikel perbaikan.',
