@@ -20,12 +20,13 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.47.7'
           channel: 'stable'
 
       - name: Install dependencies & build APK
         run: |
           flutter pub get
-          flutter build apk --release --android-skip-build-dependency-validation
+          flutter build apk --release
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
