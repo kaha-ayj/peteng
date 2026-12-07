@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Cek IP laptop dengan `ipconfig` kalau koneksi tiba-tiba gagal.
 const String kApiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'http://192.168.0.108:8080/api',
+  defaultValue: 'http://20.244.1.78:8080/api',
 );
 
 /// Token JWT yang disimpan auth_api.dart saat login (kunci 'jwt_token').
