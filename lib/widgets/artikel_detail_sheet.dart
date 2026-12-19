@@ -53,16 +53,17 @@ Color warnaTagArtikel(String tag) {
 
 /// Mengubah artikel backend Dishub menjadi model tampilan.
 ArticleModel articleModelDariDishub(ArtikelDishub a) {
-  const tag = 'Perbaikan';
-  final sumber = a.sumber.isNotEmpty ? a.sumber : 'Dishub Indramayu';
+  // Artikel hasil publikasi perbaikan ditandai backend lewat `perbaikan`.
+  // Artikel biasa memakai kategori aslinya, atau `Artikel` bila kosong.
+  final tag = a.perbaikan
+      ? 'Perbaikan'
+      : (a.kategori.trim().isEmpty ? 'Artikel' : a.kategori);
 
   return ArticleModel(
     title: a.judul,
-    description: a.isi.isEmpty
-        ? 'Artikel perbaikan penerangan jalan dari Dishub Indramayu.'
-        : a.isi,
+    description: a.isi,
     tag: tag,
-    source: sumber,
+    source: a.sumber,
     time: labelWaktu(a.waktu),
     tagColor: warnaTagArtikel(tag),
     url: a.link.isEmpty ? null : a.link,

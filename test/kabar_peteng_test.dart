@@ -135,7 +135,7 @@ void main() {
 
     expect(model.title, 'Perbaikan PJU Lohbener');
     expect(model.description, 'Lampu jalan sudah dipasang.');
-    expect(model.tag, 'Perbaikan');
+    expect(model.tag, 'PJU');
     expect(model.source, 'Dishub Indramayu');
     expect(model.gambar, 'https://contoh.test/foto.jpg');
     expect(model.waktu, waktu);
@@ -143,6 +143,45 @@ void main() {
     expect(
       ringkasTeksArtikel('Baris satu\n\n  baris dua'),
       'Baris satu baris dua',
+    );
+  });
+
+  test('articleModelDariDishub memakai perbaikan dan kategori asli', () {
+    ArtikelDishub artikel({
+      required String kategori,
+      bool perbaikan = false,
+      String isi = 'Isi artikel dari backend.',
+    }) {
+      return ArtikelDishub(
+        judul: 'Judul Artikel',
+        isi: isi,
+        link: '',
+        sumber: 'Dishub Indramayu',
+        kategori: kategori,
+        waktu: DateTime(2026, 12, 7),
+        perbaikan: perbaikan,
+      );
+    }
+
+    // Artikel hasil publikasi perbaikan selalu bertag Perbaikan.
+    expect(
+      articleModelDariDishub(artikel(kategori: 'PJU', perbaikan: true)).tag,
+      'Perbaikan',
+    );
+
+    // Artikel biasa memakai kategori asli dari backend.
+    expect(
+      articleModelDariDishub(artikel(kategori: 'KRIMINALITAS')).tag,
+      'KRIMINALITAS',
+    );
+
+    // Kategori kosong memakai label umum Artikel.
+    expect(articleModelDariDishub(artikel(kategori: '')).tag, 'Artikel');
+
+    // Isi artikel tidak dikarang saat backend tidak mengirim isi.
+    expect(
+      articleModelDariDishub(artikel(kategori: '', isi: '')).description,
+      '',
     );
   });
 

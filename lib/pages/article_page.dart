@@ -10,20 +10,11 @@ import 'peta_rute.dart';
 import 'lapor.dart';
 import '../widgets/profile_button.dart';
 
-class _Feed {
-  const _Feed({
-    required this.dishub,
-    required this.berita,
-    required this.beritaOffline,
-  });
-
-  final List<ArticleModel> dishub;
-  final List<ArticleModel> berita;
-  final bool beritaOffline;
-}
-
 class ArticlePage extends StatefulWidget {
-  const ArticlePage({super.key});
+  const ArticlePage({super.key, this.ambilArtikel});
+
+  /// Opsional untuk pengujian; default memakai [ArtikelApi.ambil].
+  final Future<List<ArtikelDishub>> Function()? ambilArtikel;
 
   @override
   State<ArticlePage> createState() => _ArticlePageState();
@@ -31,23 +22,17 @@ class ArticlePage extends StatefulWidget {
 
 class _ArticlePageState extends State<ArticlePage> {
   final int _navIndex = 3;
-  int _selectedCategory = 0;
+  String _selectedCategory = 'Semua';
   String _searchQuery = '';
   final TextEditingController _searchC = TextEditingController();
-  late Future<_Feed> _futureFeed;
+  late Future<List<ArticleModel>> _futureArtikel;
 
-  final List<String> _categories = [
-    'Semua',
-    'Perbaikan',
-    'Kriminalitas',
-    'Keselamatan',
-    'Penerangan',
-  ];
+  List<String> _categories = const ['Semua'];
 
   @override
   void initState() {
     super.initState();
-    _futureFeed = _muatFeed();
+    _futureArtikel = _muatArtikel();
   }
 
   @override
@@ -77,61 +62,44 @@ class _ArticlePageState extends State<ArticlePage> {
   }
 
   Future<void> _muatUlang() async {
-    final feed = _muatFeed();
-    setState(() => _futureFeed = feed);
-    await feed;
+    final artikel = _muatArtikel();
+    setState(() => _futureArtikel = artikel);
+    await artikel;
   }
 
-  Future<_Feed> _muatFeed() async {
-    // Dua sumber saja: artikel perbaikan Dishub dan berita web/Google News.
-    // Laporan warga mentah tidak lagi ditampilkan di tab Artikel.
-    const batas = Duration(seconds: 10);
-
-    final dishubFuture = ArtikelApi.ambil().timeout(
-      batas,
+  Future<List<ArticleModel>> _muatArtikel() async {
+    // Satu-satunya sumber halaman Artikel: artikel yang dipublikasikan admin
+    // Dishub melalui Web DISHUB.
+    final ambil = widget.ambilArtikel ?? ArtikelApi.ambil;
+    final artikel = await ambil().timeout(
+      const Duration(seconds: 10),
       onTimeout: () => const <ArtikelDishub>[],
     );
-    final beritaFuture = BeritaApi.ambilBeritaIndramayu();
 
-    final dishub = await dishubFuture;
-    var berita = await beritaFuture;
+    final model = artikel.map(articleModelDariDishub).toList();
 
-    final offline = berita.isEmpty;
-    if (offline) berita = _beritaContoh();
+    if (mounted) {
+      final kategori = _susunKategori(model);
+      setState(() {
+        _categories = kategori;
+        if (!kategori.contains(_selectedCategory)) {
+          _selectedCategory = 'Semua';
+        }
+      });
+    }
 
-    return _Feed(
-      dishub: dishub.map(articleModelDariDishub).toList(),
-      berita: berita.map(articleModelDariBerita).toList(),
-      beritaOffline: offline,
-    );
+    return model;
   }
 
-  /// Dipakai kalau perangkat sedang offline / Google News tidak bisa diakses.
-  List<BeritaItem> _beritaContoh() {
-    final sekarang = DateTime.now();
-    return [
-      BeritaItem(
-        judul: 'Waspada Begal di Ruas Jalan Minim Penerangan Indramayu',
-        sumber: 'Contoh Berita',
-        url: '',
-        waktu: sekarang.subtract(const Duration(hours: 2)),
-        kategori: 'Kriminalitas',
-      ),
-      BeritaItem(
-        judul: 'Pemkab Indramayu Perbaiki Lampu Penerangan Jalan',
-        sumber: 'Contoh Berita',
-        url: '',
-        waktu: sekarang.subtract(const Duration(hours: 6)),
-        kategori: 'Penerangan',
-      ),
-      BeritaItem(
-        judul: 'Tips Aman Berkendara Malam Hari di Jalan Minim Lampu',
-        sumber: 'Contoh Berita',
-        url: '',
-        waktu: sekarang.subtract(const Duration(days: 1)),
-        kategori: 'Keselamatan',
-      ),
-    ];
+  /// Kategori filter mengikuti tag artikel yang benar-benar dikembalikan
+  /// backend supaya filter tetap relevan.
+  List<String> _susunKategori(List<ArticleModel> artikel) {
+    final tag = <String>{
+      for (final a in artikel)
+        if (a.tag.trim().isNotEmpty) a.tag,
+    };
+    final urut = tag.toList()..sort();
+    return ['Semua', ...urut];
   }
 
   @override
@@ -212,8 +180,7 @@ class _ArticlePageState extends State<ArticlePage> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Artikel perbaikan dari Dishub dan kabar penerangan jalan '
-                'di sekitar Indramayu.',
+                'Artikel yang dipublikasikan Dishub Indramayu.',
                 style: GoogleFonts.poppins(
                   fontSize: 12,
                   color: AppColors.muted,
@@ -248,7 +215,7 @@ class _ArticlePageState extends State<ArticlePage> {
         textInputAction: TextInputAction.search,
         style: GoogleFonts.poppins(fontSize: 13, color: AppColors.ink),
         decoration: InputDecoration(
-          hintText: 'Cari artikel atau berita...',
+          hintText: 'Cari artikel...',
           hintStyle: GoogleFonts.poppins(fontSize: 13, color: AppColors.muted),
           prefixIcon: Icon(Icons.search, color: AppColors.brand, size: 22),
           suffixIcon: _searchQuery.isEmpty
@@ -274,7 +241,7 @@ class _ArticlePageState extends State<ArticlePage> {
       scrollDirection: Axis.horizontal,
       child: Row(
         children: List.generate(_categories.length, (i) {
-          final active = i == _selectedCategory;
+          final active = _categories[i] == _selectedCategory;
           return Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
@@ -293,7 +260,8 @@ class _ArticlePageState extends State<ArticlePage> {
               side: active
                   ? BorderSide.none
                   : BorderSide(color: AppColors.border),
-              onSelected: (_) => setState(() => _selectedCategory = i),
+              onSelected: (_) =>
+                  setState(() => _selectedCategory = _categories[i]),
             ),
           );
         }),
@@ -303,7 +271,7 @@ class _ArticlePageState extends State<ArticlePage> {
 
   bool _cocok(ArticleModel a, String query) {
     final kategoriCocok =
-        _selectedCategory == 0 || a.tag == _categories[_selectedCategory];
+        _selectedCategory == 'Semua' || a.tag == _selectedCategory;
     if (!kategoriCocok) return false;
     if (query.isEmpty) return true;
     return a.title.toLowerCase().contains(query) ||
@@ -313,8 +281,8 @@ class _ArticlePageState extends State<ArticlePage> {
   }
 
   Widget _buildFeed() {
-    return FutureBuilder<_Feed>(
-      future: _futureFeed,
+    return FutureBuilder<List<ArticleModel>>(
+      future: _futureArtikel,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Center(
@@ -325,10 +293,10 @@ class _ArticlePageState extends State<ArticlePage> {
           );
         }
 
-        final feed = snapshot.data;
-        if (feed == null) {
+        final artikel = snapshot.data;
+        if (artikel == null) {
           return _pesanKosong(
-            'Gagal memuat berita.',
+            'Gagal memuat artikel.',
             aksi: TextButton(
               onPressed: _muatUlang,
               child: const Text('Coba lagi'),
@@ -337,91 +305,34 @@ class _ArticlePageState extends State<ArticlePage> {
         }
 
         final query = _searchQuery.trim().toLowerCase();
-        // Tab Artikel hanya memuat artikel perbaikan dari Dishub dan berita
-        // web/Google News. Artikel manual dan laporan warga mentah disaring.
-        final dishub = feed.dishub
-            .where((a) => a.tag == 'Perbaikan')
-            .where((a) => _cocok(a, query))
-            .toList();
-        final berita = feed.berita.where((a) => _cocok(a, query)).toList();
+        // Semua artikel yang dipublikasikan backend Dishub ditampilkan,
+        // bukan hanya artikel bertag Perbaikan.
+        final hasil = artikel.where((a) => _cocok(a, query)).toList();
 
-        if (dishub.isEmpty && berita.isEmpty) {
+        if (hasil.isEmpty) {
           return _pesanKosong(
             query.isNotEmpty
-                ? 'Tidak ada berita dengan kata kunci "$_searchQuery".'
-                : 'Belum ada berita untuk kategori ini.',
+                ? 'Tidak ada artikel dengan kata kunci "$_searchQuery".'
+                : _selectedCategory != 'Semua'
+                ? 'Belum ada artikel untuk kategori $_selectedCategory.'
+                : 'Belum ada artikel yang dipublikasikan Dishub.',
           );
         }
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (feed.beritaOffline) ...[
-              _infoOffline(),
-              const SizedBox(height: 14),
-            ],
-            if (dishub.isNotEmpty) ...[
-              _sectionHeader(
-                icon: Icons.verified_outlined,
-                title: 'Artikel Perbaikan Dishub',
-                subtitle:
-                    'Hasil perbaikan dari laporan warga yang sudah selesai',
-                jumlah: dishub.length,
-              ),
-              const SizedBox(height: 10),
-              for (final a in dishub) _buildArticleCard(a),
-              const SizedBox(height: 10),
-            ],
-            if (berita.isNotEmpty) ...[
-              _sectionHeader(
-                icon: Icons.public_outlined,
-                title: 'Kabar Indramayu',
-                subtitle: 'Kriminalitas & penerangan jalan dari media',
-                jumlah: berita.length,
-              ),
-              const SizedBox(height: 10),
-              for (final a in berita) _buildArticleCard(a),
-            ],
+            _sectionHeader(
+              icon: Icons.verified_outlined,
+              title: 'Artikel Dishub',
+              subtitle: 'Artikel yang dipublikasikan Dishub Indramayu',
+              jumlah: hasil.length,
+            ),
+            const SizedBox(height: 10),
+            for (final a in hasil) _buildArticleCard(a),
           ],
         );
       },
-    );
-  }
-
-  Widget _infoOffline() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.wifi_off_rounded, size: 18, color: AppColors.muted),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Berita terbaru belum bisa dimuat. Menampilkan contoh berita.',
-              style: GoogleFonts.poppins(
-                fontSize: 11,
-                color: AppColors.muted,
-                height: 1.35,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: _muatUlang,
-            child: Text(
-              'Muat ulang',
-              style: GoogleFonts.poppins(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
