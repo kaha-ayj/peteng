@@ -74,7 +74,7 @@ class PushNotifikasi {
 
   static Future<void> _siapkanLokal() async {
     const pengaturanAndroid = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
+      '@drawable/ic_stat_notifikasi',
     );
     const pengaturan = InitializationSettings(android: pengaturanAndroid);
 

@@ -16,6 +16,7 @@ import 'article_page.dart';
 import 'lapor.dart';
 import 'laporan_saya_page.dart';
 import 'notifikasi_page.dart';
+import '../widgets/kabar_peteng_section.dart';
 
 // Supaya file lain yang mengimpor `home.dart` tetap mendapat AppColors.
 export 'package:peteng/theme/app_theme.dart' show AppColors, AppThemeController;
@@ -145,6 +146,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       const _RouteCard(),
                       const SizedBox(height: 16),
                       const _LightConditionCard(),
+                      const SizedBox(height: 22),
+                      const KabarPetengSection(),
                       const SizedBox(height: 12),
                     ],
                   ),

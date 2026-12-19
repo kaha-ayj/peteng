@@ -38,18 +38,61 @@ class SegmenPenerangan {
   final String sumberData;
 
   factory SegmenPenerangan.fromJson(Map<String, dynamic> json) {
-    final koordinatAwal = _parseGeometry(json['koordinat_awal']);
-    final koordinatAkhir = _parseGeometry(json['koordinat_akhir']);
+    // Backend mengirim satu pasangan [longitude, latitude] untuk tiap ujung
+    // segmen (bukan daftar titik), jadi parse sebagai koordinat tunggal.
+    final titikAwal = _parseCoordinate(json['koordinat_awal']);
+    final titikAkhir = _parseCoordinate(json['koordinat_akhir']);
     // Abaikan segmen dengan koordinat tidak valid.
-    if (koordinatAwal.isEmpty || koordinatAkhir.isEmpty) {
+    if (titikAwal == null || titikAkhir == null) {
       throw const FormatException('Koordinat segmen penerangan tidak valid.');
     }
     return SegmenPenerangan(
-      awal: koordinatAwal.first,
-      akhir: koordinatAkhir.first,
+      awal: titikAwal,
+      akhir: titikAkhir,
       panjangMeter: _toDouble(json['panjang_meter']) ?? 0,
       status: '${json['status'] ?? 'tidak_diketahui'}',
       sumberData: '${json['sumber_data'] ?? 'tidak_tersedia'}',
+    );
+  }
+}
+
+/// Satu instruksi langkah demi langkah dari backend.
+class LangkahNavigasi {
+  const LangkahNavigasi({
+    required this.urutan,
+    required this.jenisManuver,
+    required this.modifier,
+    required this.namaJalan,
+    required this.jarakMeter,
+    required this.durasiDetik,
+    required this.jarakMulaiMeter,
+    this.koordinat,
+    this.nomorKeluar,
+  });
+
+  final int urutan;
+  final String jenisManuver;
+  final String modifier;
+  final String namaJalan;
+  final double jarakMeter;
+  final double durasiDetik;
+
+  /// Jarak kumulatif dari titik awal ke awal langkah ini.
+  final double jarakMulaiMeter;
+  final LatLng? koordinat;
+  final int? nomorKeluar;
+
+  factory LangkahNavigasi.fromJson(Map<String, dynamic> json) {
+    return LangkahNavigasi(
+      urutan: _toInt(json['urutan']) ?? 0,
+      jenisManuver: '${json['jenis_manuver'] ?? ''}',
+      modifier: '${json['modifier'] ?? ''}',
+      namaJalan: '${json['nama_jalan'] ?? ''}',
+      jarakMeter: _toDouble(json['jarak_meter']) ?? 0,
+      durasiDetik: _toDouble(json['durasi_detik']) ?? 0,
+      jarakMulaiMeter: _toDouble(json['jarak_mulai_meter']) ?? 0,
+      koordinat: _parseCoordinate(json['koordinat']),
+      nomorKeluar: _toInt(json['nomor_keluar']),
     );
   }
 }
@@ -69,6 +112,7 @@ class RouteOption {
     this.statusPenilaian = '',
     this.direkomendasikan = false,
     this.segmenPenerangan = const [],
+    this.langkahNavigasi = const [],
   });
 
   final int nomorRute;
@@ -78,6 +122,9 @@ class RouteOption {
 
   /// Data setiap segmen rute dari backend.
   final List<SegmenPenerangan> segmenPenerangan;
+
+  /// Instruksi belok/lurus untuk navigasi langkah demi langkah.
+  final List<LangkahNavigasi> langkahNavigasi;
 
   /// Bisa null jika data penerangan belum cukup untuk menilai rute.
   final double? skorAkhir;
@@ -131,6 +178,25 @@ class RouteOption {
       }
     }
 
+    // Parse daftar langkah navigasi dari backend.
+    final rawLangkah = _pick(j, ['langkah_navigasi', 'langkahNavigasi']);
+    final langkah = <LangkahNavigasi>[];
+
+    if (rawLangkah is List) {
+      for (final item in rawLangkah) {
+        if (item is! Map) continue;
+
+        try {
+          langkah.add(
+            LangkahNavigasi.fromJson(Map<String, dynamic>.from(item)),
+          );
+        } on FormatException {
+          // Lewati langkah yang tidak valid.
+          continue;
+        }
+      }
+    }
+
     return RouteOption(
       nomorRute: _toInt(_pick(j, ['nomor_rute', 'nomorRute'])) ?? 0,
       jarakMeter: _toDouble(_pick(j, ['jarak_meter', 'jarakMeter'])) ?? 0,
@@ -167,6 +233,8 @@ class RouteOption {
 
       // Inilah bagian yang membaca segmen_penerangan.
       segmenPenerangan: segmen,
+
+      langkahNavigasi: langkah,
     );
   }
 }
@@ -267,6 +335,29 @@ double? _toDouble(dynamic v) {
 }
 
 int? _toInt(dynamic v) => _toDouble(v)?.round();
+
+/// Mem-parse satu koordinat tunggal.
+/// Mendukung [lon, lat] dan objek {lat, lon/lng/longitude}.
+LatLng? _parseCoordinate(dynamic g) {
+  if (g is List && g.length >= 2) {
+    final lon = _toDouble(g[0]);
+    final lat = _toDouble(g[1]);
+    if (lat != null && lon != null) {
+      return LatLng(lat, lon);
+    }
+    return null;
+  }
+
+  if (g is Map) {
+    final lat = _toDouble(g['lat'] ?? g['latitude']);
+    final lon = _toDouble(g['lon'] ?? g['lng'] ?? g['longitude']);
+    if (lat != null && lon != null) {
+      return LatLng(lat, lon);
+    }
+  }
+
+  return null;
+}
 
 /// Mendukung:
 /// - GeoJSON {coordinates: [[lon, lat], ...]}

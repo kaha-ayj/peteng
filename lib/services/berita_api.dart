@@ -133,8 +133,7 @@ class LaporanWargaItem {
       kondisiPenerangan: kondisiPenerangan ?? this.kondisiPenerangan,
       fotoBukti: fotoBukti ?? this.fotoBukti,
       idArtikel: idArtikel ?? this.idArtikel,
-      sudahDipublikasikan:
-          sudahDipublikasikan ?? this.sudahDipublikasikan,
+      sudahDipublikasikan: sudahDipublikasikan ?? this.sudahDipublikasikan,
     );
   }
 
@@ -152,10 +151,8 @@ class LaporanWargaItem {
     if (fotoBase64 != null) 'foto_base64': fotoBase64,
     if (latitude != null) 'latitude': latitude,
     if (longitude != null) 'longitude': longitude,
-    if (catatanPenanganan.isNotEmpty)
-      'catatan_penanganan': catatanPenanganan,
-    if (kondisiPenerangan.isNotEmpty)
-      'kondisi_penerangan': kondisiPenerangan,
+    if (catatanPenanganan.isNotEmpty) 'catatan_penanganan': catatanPenanganan,
+    if (kondisiPenerangan.isNotEmpty) 'kondisi_penerangan': kondisiPenerangan,
     if (fotoBukti != null && fotoBukti!.isNotEmpty) 'foto_bukti': fotoBukti,
     if (idArtikel.isNotEmpty) 'id_artikel': idArtikel,
     if (sudahDipublikasikan) 'sudah_dipublikasikan': true,
@@ -202,7 +199,8 @@ class LaporanWargaItem {
 
     final idArtikel = (lap['id_artikel'] ?? json['id_artikel'] ?? '')
         .toString();
-    final sudahRaw = lap['sudah_dipublikasikan'] ?? json['sudah_dipublikasikan'];
+    final sudahRaw =
+        lap['sudah_dipublikasikan'] ?? json['sudah_dipublikasikan'];
     final sudahDipublikasikan =
         sudahRaw == true ||
         sudahRaw?.toString().toLowerCase() == 'true' ||
@@ -294,6 +292,27 @@ String labelWaktu(DateTime? waktu) {
   return '${lokal.day} ${bulan[lokal.month - 1]} ${lokal.year}';
 }
 
+/// Format tanggal publikasi absolut, misalnya `7 Des 2026`.
+String formatTanggalArtikel(DateTime? waktu) {
+  if (waktu == null) return '';
+  const bulan = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+  final lokal = waktu.toLocal();
+  return '${lokal.day} ${bulan[lokal.month - 1]} ${lokal.year}';
+}
+
 /// Berita seputar Indramayu: kriminalitas jalanan (begal, curanmor, dsb.)
 /// dan kondisi penerangan jalan. Diambil dari Google News RSS sehingga
 /// sumbernya bisa dari Kompas.com, Detik, Tribun, dan media lain.
@@ -307,6 +326,22 @@ class BeritaApi {
   static Future<List<BeritaItem>> ambilBeritaIndramayu({
     http.Client? client,
   }) async {
+    try {
+      return await _ambilBerita(client: client);
+    } on Exception {
+      return const [];
+    }
+  }
+
+  /// Seperti [ambilBeritaIndramayu], tetapi melempar exception bila server
+  /// tidak bisa dihubungi atau merespons dengan status gagal.
+  static Future<List<BeritaItem>> ambilBeritaIndramayuKetat({
+    http.Client? client,
+  }) {
+    return _ambilBerita(client: client);
+  }
+
+  static Future<List<BeritaItem>> _ambilBerita({http.Client? client}) async {
     final uri = Uri.https('news.google.com', '/rss/search', {
       'q': _query,
       'hl': 'id',
@@ -328,7 +363,9 @@ class BeritaApi {
           )
           .timeout(const Duration(seconds: 15));
 
-      if (res.statusCode < 200 || res.statusCode >= 300) return const [];
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw Exception('Gagal memuat berita (${res.statusCode})');
+      }
 
       final xml = res.body;
       final items = RegExp(r'<item>(.*?)</item>', dotAll: true).allMatches(xml);
@@ -371,8 +408,6 @@ class BeritaApi {
       }
 
       return hasil.take(18).toList();
-    } on Exception {
-      return const [];
     } finally {
       if (pemilik) c.close();
     }
@@ -556,6 +591,27 @@ class ArtikelDishub {
   final bool perbaikan;
 }
 
+/// Mengurutkan artikel dari tanggal publikasi terbaru lalu mengambil [batas]
+/// artikel teratas. Artikel tanpa tanggal diletakkan paling akhir.
+List<ArtikelDishub> urutkanArtikelTerbaru(
+  Iterable<ArtikelDishub> artikel, {
+  int batas = 4,
+}) {
+  final daftar = artikel.toList();
+  daftar.sort((a, b) {
+    final wa = a.waktu;
+    final wb = b.waktu;
+    if (wa == null && wb == null) return 0;
+    if (wa == null) return 1;
+    if (wb == null) return -1;
+    return wb.compareTo(wa);
+  });
+  if (batas > 0 && daftar.length > batas) {
+    return daftar.sublist(0, batas);
+  }
+  return daftar;
+}
+
 /// Mengambil artikel dari backend PETENG (dibuat lewat dashboard Dishub).
 ///
 /// Endpoint default: `GET {API_BASE_URL}/artikel`. Kalau backend memakai path
@@ -578,12 +634,12 @@ class ArtikelApi {
     try {
       for (final path in kArtikelPaths) {
         try {
-          final hasil = await _coba(
+          final hasil = await _cobaDetail(
             c,
             Uri.parse('$kApiBaseUrl$path'),
             token: token,
           );
-          if (hasil.isNotEmpty) return hasil;
+          if (hasil.items.isNotEmpty) return hasil.items;
         } on Exception {
           // Server tidak terjangkau / timeout: hentikan percobaan path lain
           // supaya halaman tidak menunggu lama.
@@ -596,7 +652,38 @@ class ArtikelApi {
     }
   }
 
-  static Future<List<ArtikelDishub>> _coba(
+  /// Seperti [ambil], tetapi melempar exception jika seluruh endpoint gagal
+  /// (jaringan, timeout, status non-2xx, atau respons bukan JSON). Daftar
+  /// kosong hanya dikembalikan bila server merespons sukses tanpa artikel.
+  static Future<List<ArtikelDishub>> ambilKetat({http.Client? client}) async {
+    final token = await bacaToken();
+    final pemilik = client == null;
+    final c = client ?? http.Client();
+    var adaResponsSukses = false;
+
+    try {
+      for (final path in kArtikelPaths) {
+        try {
+          final hasil = await _cobaDetail(
+            c,
+            Uri.parse('$kApiBaseUrl$path'),
+            token: token,
+          );
+          if (hasil.items.isNotEmpty) return hasil.items;
+          if (hasil.sukses) adaResponsSukses = true;
+        } on Exception {
+          // Server tidak terjangkau / timeout: hentikan percobaan path lain.
+          break;
+        }
+      }
+      if (adaResponsSukses) return const [];
+      throw Exception('Gagal memuat artikel');
+    } finally {
+      if (pemilik) c.close();
+    }
+  }
+
+  static Future<({bool sukses, List<ArtikelDishub> items})> _cobaDetail(
     http.Client c,
     Uri uri, {
     String? token,
@@ -612,15 +699,19 @@ class ArtikelApi {
         )
         .timeout(const Duration(seconds: 8));
 
-    if (res.statusCode < 200 || res.statusCode >= 300) return const [];
-    if (res.body.trim().isEmpty) return const [];
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      return (sukses: false, items: const <ArtikelDishub>[]);
+    }
+    if (res.body.trim().isEmpty) {
+      return (sukses: true, items: const <ArtikelDishub>[]);
+    }
 
     dynamic decoded;
     try {
       decoded = jsonDecode(res.body);
     } on FormatException {
       // Bukan JSON (mis. halaman HTML dashboard): anggap tidak ada data.
-      return const [];
+      return (sukses: false, items: const <ArtikelDishub>[]);
     }
 
     final raw = decoded is List
@@ -631,7 +722,9 @@ class ArtikelApi {
               decoded['berita'] ??
               decoded['items'])
         : null;
-    if (raw is! List) return const [];
+    if (raw is! List) {
+      return (sukses: false, items: const <ArtikelDishub>[]);
+    }
 
     final hasil = <ArtikelDishub>[];
     for (final item in raw) {
@@ -639,7 +732,7 @@ class ArtikelApi {
       final artikel = _dariJson(Map<String, dynamic>.from(item));
       if (artikel != null) hasil.add(artikel);
     }
-    return hasil;
+    return (sukses: true, items: hasil);
   }
 
   static ArtikelDishub? _dariJson(Map<String, dynamic> m) {
