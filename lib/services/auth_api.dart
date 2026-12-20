@@ -139,13 +139,27 @@ class AuthApi {
     );
   }
 
-  /// Daftar akun baru lewat akun Google. Akun belum terverifikasi sampai OTP
-  /// email selesai; token yang dikembalikan hanya dipakai sementara di memori
-  /// untuk membuat kata sandi PETENG dan tidak disimpan sebagai sesi login.
-  static Future<Map<String, dynamic>> registerWithGoogle({
+  /// Daftar akun baru lewat akun Google beserta kata sandi PETENG. Backend
+  /// menyimpan data di tabel pending dan mengirim OTP ke email; akun baru masuk
+  /// tabel warga setelah OTP diverifikasi.
+  static Future<RegisterResult> registerWithGoogle({
     required String idToken,
+    required String password,
   }) async {
-    return _post('/google/register', {'id_token': idToken});
+    final data = await _post('/google/register', {
+      'id_token': idToken,
+      'password': password,
+    });
+
+    final email = (data['email'] ?? '').toString().trim().toLowerCase();
+
+    return RegisterResult(
+      message: (data['message'] ?? 'Kode verifikasi dikirim ke email kamu.')
+          .toString(),
+      emailSent: data['email_sent'] == true,
+      debugCode: data['debug_code']?.toString(),
+      email: email,
+    );
   }
 
   static Future<void> verifyEmail({
@@ -359,15 +373,11 @@ class AuthApi {
   /// Membuat atau mengubah kata sandi PETENG.
   /// [passwordLama] boleh kosong untuk akun Google yang belum pernah punya
   /// kata sandi PETENG.
-  /// [authToken] dipakai untuk token sementara dari register Google yang belum
-  /// disimpan sebagai sesi login. Jika null, token diambil dari sesi tersimpan.
   static Future<void> setPassword({
     String? passwordLama,
     required String passwordBaru,
-    String? authToken,
   }) async {
-    final pakaiSesiTersimpan = authToken == null;
-    final token = authToken ?? await getToken();
+    final token = await getToken();
     if (token == null || token.isEmpty) {
       throw const AuthException(
         'Sesi login telah berakhir. Silakan login kembali.',
@@ -385,7 +395,7 @@ class AuthApi {
     );
 
     final user = data['user'];
-    if (pakaiSesiTersimpan && user is Map) {
+    if (user is Map) {
       await updateCurrentUser(Map<String, dynamic>.from(user));
     }
   }

@@ -104,52 +104,37 @@ class _SignUpPageState extends State<SignUpPage> {
 
     try {
       // Pilih akun Google asli. Form diabaikan; nama & email diambil dari akun
-      // Google. Akun belum aktif sampai OTP email diverifikasi.
+      // Google. Akun belum masuk database warga sampai OTP email diverifikasi.
       final idToken = await GoogleAuth.signInAndGetIdToken();
-      final data = await AuthApi.registerWithGoogle(idToken: idToken);
-      final user = data['user'];
-      final email = user is Map ? (user['email']?.toString().trim() ?? '') : '';
-      final tokenSementara = data['token']?.toString() ?? '';
 
       if (!mounted) return;
 
-      if (email.isEmpty || tokenSementara.isEmpty) {
-        _info('Data akun Google tidak lengkap. Coba lagi.');
+      // Wajib membuat kata sandi PETENG sebelum pendaftaran dikirim.
+      final sandi = await _showBuatSandiDialog();
+
+      if (!mounted || sandi == null) return;
+
+      final result = await AuthApi.registerWithGoogle(
+        idToken: idToken,
+        password: sandi,
+      );
+
+      if (!mounted) return;
+
+      final email = result.email ?? '';
+      if (email.isEmpty) {
+        _info('Email akun Google tidak ditemukan. Coba lagi.');
         return;
       }
 
-      // Wajib membuat kata sandi PETENG sebelum lanjut ke verifikasi OTP.
-      final tersimpan = await _showBuatSandiDialog(authToken: tokenSementara);
-
-      if (!mounted || !tersimpan) return;
-
-      // Kirim OTP ke email Google setelah kata sandi berhasil dibuat.
-      String? peringatanKirim;
-      String? debugCode;
-
-      try {
-        final verifikasi = await AuthApi.resendVerification(email: email);
-        debugCode = verifikasi.debugCode;
-
-        if (!verifikasi.emailSent && debugCode == null) {
-          peringatanKirim = verifikasi.message;
-        }
-      } on AuthException catch (e) {
-        peringatanKirim = e.message;
-      } catch (_) {
-        peringatanKirim =
-            'Gagal mengirim kode OTP. Gunakan tombol kirim ulang di halaman verifikasi.';
-      }
-
-      if (!mounted) return;
-
-      if (peringatanKirim != null) {
-        _info(peringatanKirim);
+      if (!result.emailSent && result.debugCode == null) {
+        _info(result.message);
       }
 
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (_) => VerifyEmailPage(email: email, debugCode: debugCode),
+          builder: (_) =>
+              VerifyEmailPage(email: email, debugCode: result.debugCode),
         ),
         (route) => false,
       );
@@ -224,18 +209,16 @@ class _SignUpPageState extends State<SignUpPage> {
     }
   }
 
-  Future<bool> _showBuatSandiDialog({required String authToken}) async {
-    if (!mounted) return false;
+  Future<String?> _showBuatSandiDialog() async {
+    if (!mounted) return null;
 
     final sandiC = TextEditingController();
     final konfirmasiC = TextEditingController();
     final formKey = GlobalKey<FormState>();
     var obscureSandi = true;
     var obscureKonfirmasi = true;
-    var menyimpan = false;
-    String? error;
 
-    final tersimpan = await showDialog<bool>(
+    final sandi = await showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => PopScope(
@@ -330,17 +313,6 @@ class _SignUpPageState extends State<SignUpPage> {
                         ),
                       ),
                     ),
-                    if (error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text(
-                          error!,
-                          style: GoogleFonts.poppins(
-                            fontSize: 11.5,
-                            color: const Color(0xFFB3261E),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
               ),
@@ -348,50 +320,19 @@ class _SignUpPageState extends State<SignUpPage> {
             actionsAlignment: MainAxisAlignment.center,
             actions: [
               FilledButton(
-                onPressed: menyimpan
-                    ? null
-                    : () async {
-                        if (!(formKey.currentState?.validate() ?? false)) {
-                          return;
-                        }
-                        setDialogState(() {
-                          menyimpan = true;
-                          error = null;
-                        });
-                        try {
-                          await AuthApi.setPassword(
-                            passwordBaru: sandiC.text,
-                            authToken: authToken,
-                          );
-                          if (ctx.mounted) Navigator.of(ctx).pop(true);
-                        } on AuthException catch (e) {
-                          setDialogState(() {
-                            menyimpan = false;
-                            error = e.message;
-                          });
-                        } catch (_) {
-                          setDialogState(() {
-                            menyimpan = false;
-                            error = 'Gagal menyimpan kata sandi. Coba lagi.';
-                          });
-                        }
-                      },
+                onPressed: () {
+                  if (!(formKey.currentState?.validate() ?? false)) {
+                    return;
+                  }
+                  Navigator.of(ctx).pop(sandiC.text);
+                },
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.brandFill,
                 ),
-                child: menyimpan
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Text(
-                        'Simpan',
-                        style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-                      ),
+                child: Text(
+                  'Simpan',
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                ),
               ),
             ],
           ),
@@ -402,7 +343,7 @@ class _SignUpPageState extends State<SignUpPage> {
     sandiC.dispose();
     konfirmasiC.dispose();
 
-    return tersimpan == true;
+    return sandi;
   }
 
   static const double _maxW = 420;
