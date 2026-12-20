@@ -16,7 +16,7 @@ const String kApiBaseUrl = String.fromEnvironment(
 /// Site key Google reCAPTCHA v2 (sama dengan web DISHUB, sifatnya publik).
 const String kRecaptchaSiteKey = String.fromEnvironment(
   'RECAPTCHA_SITE_KEY',
-  defaultValue: '6LfzE0IuAAAAAJhAA7Yiaz8Q5zNwof1Kz5Yx6Jee',
+  defaultValue: '6LcLmEwuAAAAALU4IonZWgaB_ZMxjjF0CZHsJjTg',
 );
 
 /// Domain yang terdaftar di Google reCAPTCHA dan diizinkan backend
