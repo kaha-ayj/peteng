@@ -5,7 +5,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:peteng/services/auth_api.dart';
 import 'package:peteng/services/google_auth.dart';
 import 'package:peteng/theme/app_theme.dart';
+import 'package:peteng/widgets/google_recaptcha.dart';
 
+import 'api_config.dart';
 import 'home.dart';
 import 'sign_up.dart';
 import 'verify_email_page.dart';
@@ -26,17 +28,46 @@ class _LoginPageState extends State<LoginPage> {
 
   final _emailC = TextEditingController();
   final _passC = TextEditingController();
+  final _recaptchaKey = GlobalKey<GoogleRecaptchaState>();
 
   bool _obscure = true;
   bool _rememberMe = false;
   bool _isLoading = false;
   bool _isGoogleLoading = false;
 
+  String _recaptchaToken = '';
+  String? _captchaError;
+
   @override
   void dispose() {
     _emailC.dispose();
     _passC.dispose();
     super.dispose();
+  }
+
+  void _onRecaptchaToken(String token) {
+    if (!mounted) return;
+    setState(() {
+      _recaptchaToken = token;
+      _captchaError = null;
+    });
+  }
+
+  void _onRecaptchaExpired() {
+    if (!mounted) return;
+    setState(() {
+      _recaptchaToken = '';
+      _captchaError =
+          'Verifikasi Google reCAPTCHA sudah kedaluwarsa. Silakan centang ulang.';
+    });
+  }
+
+  void _onRecaptchaError(String message) {
+    if (!mounted) return;
+    setState(() {
+      _recaptchaToken = '';
+      _captchaError = message;
+    });
   }
 
   void _info(String message) {
@@ -54,16 +85,35 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
+    if (_recaptchaToken.isEmpty) {
+      setState(
+        () => _captchaError =
+            'Selesaikan verifikasi Google reCAPTCHA terlebih dahulu.',
+      );
+      return;
+    }
+
     FocusScope.of(context).unfocus();
 
     setState(() {
       _isLoading = true;
+      _captchaError = null;
     });
 
     final email = _emailC.text.trim().toLowerCase();
+    var captchaVerified = false;
 
     try {
-      await AuthApi.login(email: email, password: _passC.text);
+      final preLoginToken = await AuthApi.verifyRecaptcha(
+        recaptchaToken: _recaptchaToken,
+      );
+      captchaVerified = true;
+
+      await AuthApi.login(
+        email: email,
+        password: _passC.text,
+        captchaToken: preLoginToken,
+      );
 
       if (!mounted) return;
 
@@ -81,6 +131,12 @@ class _LoginPageState extends State<LoginPage> {
         return;
       }
 
+      if (!captchaVerified ||
+          e.code == 'captcha_invalid' ||
+          e.code == 'captcha_required') {
+        setState(() => _captchaError = e.message);
+      }
+
       _info(e.message);
     } catch (_) {
       if (!mounted) return;
@@ -89,7 +145,9 @@ class _LoginPageState extends State<LoginPage> {
       if (mounted) {
         setState(() {
           _isLoading = false;
+          _recaptchaToken = '';
         });
+        _recaptchaKey.currentState?.reset();
       }
     }
   }
@@ -272,6 +330,29 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
 
+            const SizedBox(height: 14),
+
+            GoogleRecaptchaView(
+              key: _recaptchaKey,
+              siteKey: kRecaptchaSiteKey,
+              baseUrl: kRecaptchaBaseUrl,
+              onToken: _onRecaptchaToken,
+              onExpired: _onRecaptchaExpired,
+              onError: _onRecaptchaError,
+            ),
+
+            if (_captchaError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
+                child: Text(
+                  _captchaError!,
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    color: const Color(0xFFB3261E),
+                  ),
+                ),
+              ),
+
             const SizedBox(height: 8),
 
             Row(
@@ -331,10 +412,16 @@ class _LoginPageState extends State<LoginPage> {
                 width: 130,
                 height: 42,
                 child: ElevatedButton(
-                  onPressed: _isLoading ? null : _submit,
+                  onPressed: (_isLoading || _recaptchaToken.isEmpty)
+                      ? null
+                      : _submit,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.brandFill,
                     foregroundColor: Colors.white,
+                    disabledBackgroundColor: AppColors.brandFill.withValues(
+                      alpha: .45,
+                    ),
+                    disabledForegroundColor: Colors.white70,
                     elevation: 6,
                     shadowColor: AppColors.brandFill.withOpacity(.5),
                     shape: RoundedRectangleBorder(

@@ -7,11 +7,18 @@
         android:label="peteng"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
-        <!-- Channel default notifikasi FCM (dibuat juga dari sisi Dart). -->
+        <!-- Channel dan ikon default notifikasi FCM (dibuat juga dari sisi Dart). -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="status_laporan" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_peteng" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_color" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

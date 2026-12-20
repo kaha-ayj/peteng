@@ -13,6 +13,19 @@ const String kApiBaseUrl = String.fromEnvironment(
   defaultValue: 'http://20.244.1.78:8080/api',
 );
 
+/// Site key Google reCAPTCHA v2 (sama dengan web DISHUB, sifatnya publik).
+const String kRecaptchaSiteKey = String.fromEnvironment(
+  'RECAPTCHA_SITE_KEY',
+  defaultValue: '6LfzE0IuAAAAAJhAA7Yiaz8Q5zNwof1Kz5Yx6Jee',
+);
+
+/// Domain yang terdaftar di Google reCAPTCHA dan diizinkan backend
+/// (RECAPTCHA_ALLOWED_HOSTNAMES). Dipakai sebagai baseUrl WebView captcha.
+const String kRecaptchaBaseUrl = String.fromEnvironment(
+  'RECAPTCHA_BASE_URL',
+  defaultValue: 'http://20.244.1.78',
+);
+
 /// Token JWT yang disimpan auth_api.dart saat login (kunci 'jwt_token').
 Future<String?> bacaToken() async {
   try {

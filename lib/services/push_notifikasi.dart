@@ -73,9 +73,7 @@ class PushNotifikasi {
   }
 
   static Future<void> _siapkanLokal() async {
-    const pengaturanAndroid = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
-    );
+    const pengaturanAndroid = AndroidInitializationSettings('ic_stat_peteng');
     const pengaturan = InitializationSettings(android: pengaturanAndroid);
 
     await _lokal.initialize(
@@ -85,8 +83,10 @@ class PushNotifikasi {
       },
     );
 
-    final android = _lokal.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _lokal
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
 
     await android?.createNotificationChannel(
       const AndroidNotificationChannel(
@@ -107,7 +107,8 @@ class PushNotifikasi {
       );
       await _lokal
           .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
+            AndroidFlutterLocalNotificationsPlugin
+          >()
           ?.requestNotificationsPermission();
     } catch (e) {
       debugPrint('PushNotifikasi: izin notifikasi gagal ($e)');
@@ -208,7 +209,9 @@ class PushNotifikasi {
         android: AndroidNotificationDetails(
           channelId,
           channelName,
-          channelDescription: 'Info perubahan status laporan dan informasi jalan',
+          channelDescription:
+              'Info perubahan status laporan dan informasi jalan',
+          icon: 'ic_stat_peteng',
           importance: Importance.high,
           priority: Priority.high,
         ),
@@ -347,9 +350,7 @@ class PushNotifikasi {
     if (tipe == 'artikel' || tipe == 'perbaikan' || idArtikel.isNotEmpty) {
       // Notifikasi perbaikan bisa diterima warga lain yang bukan pemilik
       // laporan, jadi jangan buka halaman status milik pelapor.
-      navigator.push(
-        MaterialPageRoute(builder: (_) => const ArticlePage()),
-      );
+      navigator.push(MaterialPageRoute(builder: (_) => const ArticlePage()));
       return;
     }
     if (idLaporan.isNotEmpty) {

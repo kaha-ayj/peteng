@@ -468,6 +468,79 @@ class _RouteCard extends StatefulWidget {
   State<_RouteCard> createState() => _RouteCardState();
 }
 
+const Color _rTerang = Color(0xFF16834A);
+const Color _rRedup = Color(0xFFF2C230);
+const Color _rGelap = Color(0xFFD92745);
+const Color _rTidakDiketahui = Color(0xFF9299A5);
+
+Color _warnaPeneranganRute(String status) {
+  switch (status.toLowerCase()) {
+    case 'terang':
+      return _rTerang;
+    case 'redup':
+      return _rRedup;
+    case 'gelap':
+      return _rGelap;
+    default:
+      return _rTidakDiketahui;
+  }
+}
+
+/// Menggabungkan segmen berurutan dengan status penerangan sama supaya
+/// jumlah polyline yang digambar tidak berlebihan.
+List<Polyline> _garisPeneranganRute(RouteOption route) {
+  final segmen = route.segmenPenerangan;
+  if (segmen.isEmpty) {
+    if (route.titik.length < 2) return [];
+    return [
+      Polyline(points: route.titik, strokeWidth: 6, color: _rTidakDiketahui),
+    ];
+  }
+
+  final hasil = <Polyline>[];
+  String? statusAktif;
+  List<LatLng> titikAktif = [];
+
+  const toleransiSambunganMeter = 3.0;
+  const pengukurJarak = Distance();
+
+  void simpanGaris() {
+    if (statusAktif != null && titikAktif.length >= 2) {
+      hasil.add(
+        Polyline(
+          points: List<LatLng>.from(titikAktif),
+          strokeWidth: 6,
+          color: _warnaPeneranganRute(statusAktif),
+        ),
+      );
+    }
+    titikAktif = [];
+  }
+
+  for (final s in segmen) {
+    final status = s.status.toLowerCase().trim();
+    final tersambung =
+        titikAktif.isNotEmpty &&
+        pengukurJarak.as(LengthUnit.Meter, titikAktif.last, s.awal) <=
+            toleransiSambunganMeter;
+    final statusSama = statusAktif == status;
+
+    if (!statusSama || !tersambung) {
+      simpanGaris();
+      statusAktif = status;
+      titikAktif = [s.awal, s.akhir];
+    } else {
+      if (pengukurJarak.as(LengthUnit.Meter, titikAktif.last, s.awal) > 0.5) {
+        titikAktif.add(s.awal);
+      }
+      titikAktif.add(s.akhir);
+    }
+  }
+
+  simpanGaris();
+  return hasil;
+}
+
 class _RouteCardState extends State<_RouteCard> {
   final MapController _mapController = MapController();
 
@@ -480,6 +553,7 @@ class _RouteCardState extends State<_RouteCard> {
   List<RouteOption> _routes = [];
   int _selectedRoute = 0;
   bool _searching = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -528,6 +602,7 @@ class _RouteCardState extends State<_RouteCard> {
         _origin = LatLng(pos.latitude, pos.longitude);
         _originLabel = 'Lokasi saat ini';
         _routes = [];
+        _error = null;
       });
       _refocusMap();
     } catch (e) {
@@ -554,6 +629,7 @@ class _RouteCardState extends State<_RouteCard> {
       _dest = result.point;
       _destLabel = result.name;
       _routes = [];
+      _error = null;
     });
     _refocusMap();
   }
@@ -580,20 +656,43 @@ class _RouteCardState extends State<_RouteCard> {
       _snack('Pilih "Lokasi anda" dan "Tujuan Lokasi" dulu.');
       return;
     }
-    setState(() => _searching = true);
+    setState(() {
+      _searching = true;
+      _error = null;
+      _routes = [];
+    });
     try {
       final routes = await RouteApi.cari(asal: _origin!, tujuan: _dest!);
       if (!mounted) return;
+
+      // Utamakan rute yang direkomendasikan backend, lalu skor akhir tertinggi.
+      final sorted = [...routes]
+        ..sort((a, b) {
+          if (a.direkomendasikan != b.direkomendasikan) {
+            return a.direkomendasikan ? -1 : 1;
+          }
+          final skorA = a.skorAkhir ?? -1;
+          final skorB = b.skorAkhir ?? -1;
+          return skorB.compareTo(skorA);
+        });
+      final list = sorted.take(2).toList();
+      final rec = list.indexWhere((x) => x.direkomendasikan);
+
       setState(() {
-        _routes = routes;
-        _selectedRoute = 0;
+        _routes = list;
+        _selectedRoute = rec < 0 ? 0 : rec;
       });
       _fitSelectedRoute();
     } on RouteException catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.message);
       _snack(e.message);
     } catch (e) {
       debugPrint('ROUTE ERROR: $e');
-      _snack('Terjadi kesalahan saat mencari rute.');
+      if (!mounted) return;
+      const pesan = 'Terjadi kesalahan saat mencari rute.';
+      setState(() => _error = pesan);
+      _snack(pesan);
     } finally {
       if (mounted) setState(() => _searching = false);
     }
@@ -607,6 +706,40 @@ class _RouteCardState extends State<_RouteCard> {
         padding: const EdgeInsets.all(40),
       ),
     );
+  }
+
+  String _ringkasanRekomendasi() {
+    final route = _routes[_selectedRoute];
+    final nomor = route.nomorRute == 0 ? _selectedRoute + 1 : route.nomorRute;
+
+    if (route.direkomendasikan) {
+      final skor = route.skorPenerangan;
+      final cakupan = route.persentaseDiketahui;
+      final bagian = <String>[
+        'Rute $nomor direkomendasikan sebagai rute teraman',
+        if (skor != null) 'skor penerangan ${skor.toStringAsFixed(0)}/100',
+        if (cakupan != null) 'cakupan data ${cakupan.toStringAsFixed(1)}%',
+        if (route.dataSimulasi) 'memakai data simulasi',
+      ];
+      return '${bagian.join(' · ')}.';
+    }
+
+    if (route.statusPenilaian == 'belum_ada_data_penerangan') {
+      return 'Belum ada data penerangan untuk menilai rute ini. '
+          'Rute ditampilkan sebagai informasi jalur, bukan jaminan keamanan.';
+    }
+
+    final diketahui = route.persentaseDiketahui;
+    if (diketahui != null) {
+      final belum = route.persentaseTidakDiketahui;
+      return 'Belum ada rute yang direkomendasikan. Pada Rute $nomor, '
+          'cakupan data penerangan yang diketahui ${diketahui.toStringAsFixed(1)}%'
+          '${belum == null ? '' : ' dan ${belum.toStringAsFixed(1)}% belum diketahui'}. '
+          'Rute ini belum dapat dipastikan aman.';
+    }
+
+    return 'Belum ada rute yang direkomendasikan karena cakupan data '
+        'penerangan belum cukup.';
   }
 
   @override
@@ -647,6 +780,20 @@ class _RouteCardState extends State<_RouteCard> {
             routes: _routes,
             selectedRoute: _selectedRoute,
           ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                _error!,
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  color: _rGelap,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
           if (_routes.isNotEmpty) ...[
             const SizedBox(height: 10),
             Align(
@@ -658,6 +805,7 @@ class _RouteCardState extends State<_RouteCard> {
                   for (var i = 0; i < _routes.length; i++)
                     ChoiceChip(
                       label: Text(
+                        '${_routes[i].direkomendasikan ? '★ ' : ''}'
                         'Rute ${i + 1} · ${_routes[i].jarakLabel} · ${_routes[i].durasiLabel}',
                         style: GoogleFonts.poppins(
                           fontSize: 11.5,
@@ -668,7 +816,9 @@ class _RouteCardState extends State<_RouteCard> {
                         ),
                       ),
                       selected: i == _selectedRoute,
-                      selectedColor: AppColors.brandFill,
+                      selectedColor: _routes[i].direkomendasikan
+                          ? _rTerang
+                          : AppColors.brandFill,
                       backgroundColor: AppColors.surfaceAlt,
                       showCheckmark: false,
                       onSelected: (_) {
@@ -679,14 +829,37 @@ class _RouteCardState extends State<_RouteCard> {
                 ],
               ),
             ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                children: const [
+                  _RouteLegendDot(color: _rTerang, label: 'Terang'),
+                  _RouteLegendDot(color: _rRedup, label: 'Redup'),
+                  _RouteLegendDot(color: _rGelap, label: 'Gelap'),
+                  _RouteLegendDot(
+                    color: _rTidakDiketahui,
+                    label: 'Belum diketahui',
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 6),
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                'Rute jalan tercepat. Penilaian penerangan belum aktif.',
+                _ringkasanRekomendasi(),
                 style: GoogleFonts.poppins(
                   fontSize: 10.5,
-                  color: AppColors.muted,
+                  height: 1.35,
+                  color: _routes[_selectedRoute].direkomendasikan
+                      ? _rTerang
+                      : AppColors.muted,
+                  fontWeight: _routes[_selectedRoute].direkomendasikan
+                      ? FontWeight.w600
+                      : FontWeight.w400,
                 ),
               ),
             ),
@@ -725,6 +898,32 @@ class _RouteCardState extends State<_RouteCard> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RouteLegendDot extends StatelessWidget {
+  const _RouteLegendDot({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: GoogleFonts.poppins(fontSize: 9.5, color: AppColors.muted),
+        ),
+      ],
     );
   }
 }
@@ -832,11 +1031,8 @@ class _RealMap extends StatelessWidget {
                         strokeWidth: 4,
                         color: const Color(0xFF9AA0B5),
                       ),
-                  Polyline(
-                    points: routes[selectedRoute].titik,
-                    strokeWidth: 6,
-                    color: AppColors.brandFill,
-                  ),
+                  // Rute terpilih diwarnai sesuai kondisi penerangan tiap segmen.
+                  ..._garisPeneranganRute(routes[selectedRoute]),
                 ],
               ),
             MarkerLayer(

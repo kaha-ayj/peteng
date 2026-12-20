@@ -43,21 +43,22 @@ class AuthApi {
   static const String _tokenKey = 'jwt_token';
   static const String _userKey = 'app_user';
 
-  static Uri _uri(String path) => Uri.parse('$kApiBaseUrl/warga$path');
-
   static Future<Map<String, dynamic>> _post(
     String path,
-    Map<String, dynamic> body,
-  ) async {
+    Map<String, dynamic> body, {
+    String prefix = '/warga',
+    Map<String, String>? headers,
+  }) async {
     http.Response response;
 
     try {
       response = await http
           .post(
-            _uri(path),
+            Uri.parse('$kApiBaseUrl$prefix$path'),
             headers: {
               'Content-Type': 'application/json',
               'Accept': 'application/json',
+              ...?headers,
             },
             body: jsonEncode(body),
           )
@@ -182,17 +183,48 @@ class AuthApi {
   }
 
   /// ================================================================
+  /// GOOGLE RECAPTCHA
+  /// ================================================================
+
+  /// Verifikasi token Google reCAPTCHA v2 lewat backend.
+  /// Mengembalikan token pre-login sekali pakai untuk header X-Captcha-Token.
+  static Future<String> verifyRecaptcha({
+    required String recaptchaToken,
+  }) async {
+    final data = await _post(
+      '/captcha/verify',
+      {'recaptcha_token': recaptchaToken.trim()},
+      prefix: '',
+    );
+
+    final token = data['captcha_token']?.toString().trim() ?? '';
+
+    if (token.isEmpty) {
+      throw const AuthException(
+        'Server tidak mengirim token verifikasi Google reCAPTCHA.',
+      );
+    }
+
+    return token;
+  }
+
+  /// ================================================================
   /// LOGIN
   /// ================================================================
 
   static Future<Map<String, dynamic>> login({
     required String email,
     required String password,
+    String? captchaToken,
   }) async {
-    final data = await _post('/login', {
-      'email': email.trim().toLowerCase(),
-      'password': password,
-    });
+    final data = await _post(
+      '/login',
+      {'email': email.trim().toLowerCase(), 'password': password},
+      headers: {
+        if (captchaToken != null && captchaToken.trim().isNotEmpty)
+          'X-Captcha-Token': captchaToken.trim(),
+      },
+    );
 
     await _saveSession(data);
     await PushNotifikasi.sinkronToken();
