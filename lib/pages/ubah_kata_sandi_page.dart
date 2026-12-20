@@ -22,6 +22,26 @@ class _UbahKataSandiPageState extends State<UbahKataSandiPage> {
   bool _obscureBaru = true;
   bool _obscureKonfirmasi = true;
   bool _submitting = false;
+  bool _punyaSandiLama = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _muatStatusSandi();
+  }
+
+  Future<void> _muatStatusSandi() async {
+    final user = await AuthApi.getCurrentUser();
+    if (!mounted) return;
+
+    final isGoogle =
+        (user?['auth_provider']?.toString() ?? '').toLowerCase() == 'google';
+    final passwordSet = user?['password_set'] != false;
+
+    setState(() {
+      _punyaSandiLama = !(isGoogle && !passwordSet);
+    });
+  }
 
   @override
   void dispose() {
@@ -37,7 +57,7 @@ class _UbahKataSandiPageState extends State<UbahKataSandiPage> {
 
     try {
       await AuthApi.changePassword(
-        passwordLama: _lamaC.text,
+        passwordLama: _punyaSandiLama ? _lamaC.text : null,
         passwordBaru: _baruC.text,
       );
 
@@ -130,7 +150,7 @@ class _UbahKataSandiPageState extends State<UbahKataSandiPage> {
             onPressed: () => Navigator.of(context).maybePop(),
           ),
           title: Text(
-            'Ubah Kata Sandi',
+            _punyaSandiLama ? 'Ubah Kata Sandi' : 'Buat Kata Sandi',
             style: GoogleFonts.poppins(
               color: AppColors.brand,
               fontSize: 18,
@@ -150,25 +170,39 @@ class _UbahKataSandiPageState extends State<UbahKataSandiPage> {
                 const SizedBox(height: 20),
                 _buildCard(
                   children: [
-                    _buildPasswordField(
-                      controller: _lamaC,
-                      label: 'Kata Sandi Saat Ini',
-                      hint: 'Masukkan kata sandi lama',
-                      obscure: _obscureLama,
-                      onToggleObscure: () =>
-                          setState(() => _obscureLama = !_obscureLama),
-                      validator: (v) {
-                        if (v == null || v.isEmpty) {
-                          return 'Kata sandi saat ini wajib diisi';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
+                    if (!_punyaSandiLama) ...[
+                      Text(
+                        'Akun Google kamu belum memiliki kata sandi PETENG. '
+                        'Buat kata sandi di sini agar bisa login lewat form '
+                        'email + password.',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          color: AppColors.muted,
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ] else ...[
+                      _buildPasswordField(
+                        controller: _lamaC,
+                        label: 'Kata Sandi Saat Ini',
+                        hint: 'Masukkan kata sandi lama',
+                        obscure: _obscureLama,
+                        onToggleObscure: () =>
+                            setState(() => _obscureLama = !_obscureLama),
+                        validator: (v) {
+                          if (v == null || v.isEmpty) {
+                            return 'Kata sandi saat ini wajib diisi';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     _buildPasswordField(
                       controller: _baruC,
                       label: 'Kata Sandi Baru',
-                      hint: 'Minimal 6 karakter',
+                      hint: 'Minimal 8 karakter',
                       obscure: _obscureBaru,
                       onToggleObscure: () =>
                           setState(() => _obscureBaru = !_obscureBaru),
@@ -176,10 +210,10 @@ class _UbahKataSandiPageState extends State<UbahKataSandiPage> {
                         if (v == null || v.isEmpty) {
                           return 'Kata sandi baru wajib diisi';
                         }
-                        if (v.length < 6) {
-                          return 'Kata sandi minimal 6 karakter';
+                        if (v.length < 8) {
+                          return 'Kata sandi minimal 8 karakter';
                         }
-                        if (v == _lamaC.text) {
+                        if (_punyaSandiLama && v == _lamaC.text) {
                           return 'Kata sandi baru tidak boleh sama dengan kata sandi lama';
                         }
                         return null;
@@ -230,7 +264,9 @@ class _UbahKataSandiPageState extends State<UbahKataSandiPage> {
                             ),
                           )
                         : Text(
-                            'Perbarui Kata Sandi',
+                            _punyaSandiLama
+                                ? 'Perbarui Kata Sandi'
+                                : 'Simpan Kata Sandi',
                             style: GoogleFonts.poppins(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
@@ -285,7 +321,7 @@ class _UbahKataSandiPageState extends State<UbahKataSandiPage> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'Gunakan minimal 6 karakter dengan kombinasi huruf dan angka agar akun PETENG tetap aman.',
+                  'Gunakan minimal 8 karakter dengan kombinasi huruf dan angka agar akun PETENG tetap aman.',
                   style: GoogleFonts.poppins(
                     fontSize: 11.5,
                     color: AppColors.muted,

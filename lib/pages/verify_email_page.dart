@@ -142,7 +142,12 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
       if (!mounted) return;
 
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const LoginPage()),
+        MaterialPageRoute(
+          builder: (_) => LoginPage(
+            initialEmail: widget.email,
+            notice: 'Email berhasil diverifikasi. Silakan login.',
+          ),
+        ),
         (route) => false,
       );
     } on AuthException catch (error) {

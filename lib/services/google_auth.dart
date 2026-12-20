@@ -36,16 +36,19 @@ class GoogleAuth {
 
       if (idToken == null || idToken.isEmpty) {
         throw const AuthException(
-          'Google tidak mengembalikan ID token. Pastikan OAuth client '
-          'Android (package + SHA-1) sudah benar.',
+          'Gagal memverifikasi akun Google. Coba lagi.',
           code: 'google_token_kosong',
         );
       }
 
       return idToken;
     } on GoogleSignInException catch (error) {
-      throw AuthException(
-        'Google Sign-In gagal: ${error.description ?? error.code.name}',
+      if (error.code == GoogleSignInExceptionCode.canceled) {
+        throw const AuthException('Dibatalkan', code: 'google_dibatalkan');
+      }
+
+      throw const AuthException(
+        'Login dengan Google gagal. Coba lagi.',
         code: 'google_gagal',
       );
     }

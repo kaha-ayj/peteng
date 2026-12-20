@@ -461,7 +461,15 @@ class _LaporPageState extends State<LaporPage> {
         );
         break;
       case LaporanHasil.gagal:
-        _snack(hasil.pesan);
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => LaporanGagalPage(
+              judul: 'Laporan Gagal Terkirim',
+              pesan: hasil.pesan,
+              appBarTitle: 'Kirim Laporan',
+            ),
+          ),
+        );
         break;
     }
   }
@@ -1672,6 +1680,159 @@ class _TingkatTile extends StatelessWidget {
 }
 
 // ----------------------------------------------------------------------
+// Halaman kegagalan laporan (gagal kirim / ditolak AI / validasi gagal)
+// ----------------------------------------------------------------------
+
+class LaporanGagalPage extends StatelessWidget {
+  const LaporanGagalPage({
+    super.key,
+    required this.judul,
+    required this.pesan,
+    this.warna = const Color(0xFFC27605),
+    this.ikon = Icons.warning_amber_rounded,
+    this.appBarTitle = 'Validasi Laporan',
+  });
+
+  final String judul;
+  final String pesan;
+  final Color warna;
+  final IconData ikon;
+  final String appBarTitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.card,
+      appBar: AppBar(
+        backgroundColor: AppColors.card,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back_rounded, color: AppColors.ink),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+        title: Text(
+          appBarTitle,
+          style: GoogleFonts.poppins(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+          ),
+        ),
+        centerTitle: true,
+      ),
+      body: SafeArea(
+        child: _IsiLaporanGagal(
+          judul: judul,
+          pesan: pesan,
+          warna: warna,
+          ikon: ikon,
+          onPerbaiki: () {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => const LaporPage()),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _IsiLaporanGagal extends StatelessWidget {
+  const _IsiLaporanGagal({
+    required this.judul,
+    required this.pesan,
+    required this.warna,
+    required this.ikon,
+    required this.onPerbaiki,
+  });
+
+  final String judul;
+  final String pesan;
+  final Color warna;
+  final IconData ikon;
+  final VoidCallback onPerbaiki;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 92,
+              height: 92,
+              decoration: BoxDecoration(
+                color: warna.withValues(alpha: .1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(ikon, size: 52, color: warna),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              judul,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                color: warna,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              pesan,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 12.5,
+                color: AppColors.muted,
+                height: 1.55,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Silakan isi ulang form laporan dan ambil foto yang benar, '
+              'lalu kirim ulang laporanmu.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: AppColors.muted,
+                height: 1.55,
+              ),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: onPerbaiki,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: Text(
+                  'Perbaiki Laporan',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.brandFill,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ----------------------------------------------------------------------
 // Halaman setelah laporan berhasil dikirim
 // ----------------------------------------------------------------------
 
@@ -1806,6 +1967,25 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage>
         'Foto laporan belum memenuhi kriteria validasi AI. Silakan kirim ulang dengan foto yang lebih jelas.';
   }
 
+  String get _alasanGagalValidasi {
+    final s = _status;
+    if (s == null) {
+      return 'Validasi AI gagal karena kendala teknis. Laporan belum masuk ke Dishub.';
+    }
+    return s.analisisAi?['alasan']?.toString() ??
+        s.analisisAi?['catatan']?.toString() ??
+        s.hasilValidasi?['alasan_penolakan']?.toString() ??
+        s.hasilValidasi?['catatan']?.toString() ??
+        'Validasi AI gagal karena kendala teknis. Laporan belum masuk ke Dishub.';
+  }
+
+  void _perbaikiLaporan() {
+    _pollTimer?.cancel();
+    Navigator.of(
+      context,
+    ).pushReplacement(MaterialPageRoute(builder: (_) => const LaporPage()));
+  }
+
   @override
   Widget build(BuildContext context) {
     final body = switch (_fase) {
@@ -1883,9 +2063,9 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage>
             Text(
               lama
                   ? 'Validasi membutuhkan waktu lebih lama dari biasanya. '
-                      'Halaman ini akan terus memperbarui status secara otomatis.'
+                        'Halaman ini akan terus memperbarui status secara otomatis.'
                   : 'Mohon tunggu sebentar. Foto laporanmu sedang diperiksa '
-                      'untuk memastikan kondisi penerangan jalan.',
+                        'untuk memastikan kondisi penerangan jalan.',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
                 fontSize: 12.5,
@@ -1903,7 +2083,8 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage>
             _kartuInfo(
               icon: Icons.auto_awesome_outlined,
               judul: 'Validasi otomatis',
-              isi: 'Hasil AI akan muncul di sini dan dikirim sebagai notifikasi.',
+              isi:
+                  'Hasil AI akan muncul di sini dan dikirim sebagai notifikasi.',
             ),
             if (lama) ...[
               const SizedBox(height: 20),
@@ -1993,130 +2174,22 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage>
   }
 
   Widget _buildDitolak() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 92,
-              height: 92,
-              decoration: const BoxDecoration(
-                color: Color(0x1AD92745),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.cancel_rounded,
-                size: 52,
-                color: Color(0xFFD92745),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'Laporan ditolak AI',
-              style: GoogleFonts.poppins(
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFFD92745),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _alasanPenolakan,
-              textAlign: TextAlign.center,
-              style: GoogleFonts.poppins(
-                fontSize: 12.5,
-                color: AppColors.muted,
-                height: 1.55,
-              ),
-            ),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brandFill,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: Text(
-                  'Kembali & perbaiki foto',
-                  style: GoogleFonts.poppins(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return _IsiLaporanGagal(
+      judul: 'Laporan Ditolak AI',
+      pesan: _alasanPenolakan,
+      warna: const Color(0xFFD92745),
+      ikon: Icons.cancel_rounded,
+      onPerbaiki: _perbaikiLaporan,
     );
   }
 
   Widget _buildGagal() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.warning_amber_rounded,
-              size: 76,
-              color: Color(0xFFC27605),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              'Validasi AI gagal',
-              style: GoogleFonts.poppins(
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
-                color: AppColors.brand,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Laporanmu tetap tersimpan. Validasi teknis akan dicoba ulang oleh sistem.',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.poppins(
-                fontSize: 12.5,
-                color: AppColors.muted,
-                height: 1.55,
-              ),
-            ),
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brandFill,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: Text(
-                  'Kembali',
-                  style: GoogleFonts.poppins(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return _IsiLaporanGagal(
+      judul: 'Validasi AI Gagal',
+      pesan: _alasanGagalValidasi,
+      warna: const Color(0xFFC27605),
+      ikon: Icons.warning_amber_rounded,
+      onPerbaiki: _perbaikiLaporan,
     );
   }
 
@@ -2146,10 +2219,7 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage>
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [
-                    warna.withValues(alpha: .14),
-                    AppColors.surface,
-                  ],
+                  colors: [warna.withValues(alpha: .14), AppColors.surface],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
@@ -2646,8 +2716,7 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage>
         'Foto laporan sedang diperiksa oleh AI. Status akan diperbarui otomatis.',
       'diterima' =>
         'Laporan lolos validasi AI dan siap ditindaklanjuti Dishub.',
-      'diproses' =>
-        'Dishub sedang menindaklanjuti laporanmu.',
+      'diproses' => 'Dishub sedang menindaklanjuti laporanmu.',
       'selesai' =>
         'Tindak lanjut laporanmu telah selesai. Terima kasih sudah membantu!',
       _ => 'Status laporan sedang diperbarui.',
@@ -2695,4 +2764,3 @@ class _LaporanTerkirimPageState extends State<LaporanTerkirimPage>
     };
   }
 }
-

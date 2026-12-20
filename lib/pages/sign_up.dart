@@ -3,8 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:peteng/services/auth_api.dart';
 import 'package:peteng/services/google_auth.dart';
-import 'verify_email_page.dart';
 import 'package:peteng/theme/app_theme.dart';
+import 'login.dart';
+import 'verify_email_page.dart';
 
 const String kLogoAsset = 'lib/assets/images/logo_bulet.png';
 
@@ -47,7 +48,7 @@ class _SignUpPageState extends State<SignUpPage> {
   }
 
   Future<void> _submit() async {
-    if (_isLoading) return;
+    if (_isLoading || _isGoogleLoading) return;
 
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
@@ -93,52 +94,72 @@ class _SignUpPageState extends State<SignUpPage> {
   }
 
   Future<void> _signInWithGoogle() async {
-    if (_isGoogleLoading) return;
+    if (_isGoogleLoading || _isLoading) return;
 
     FocusScope.of(context).unfocus();
-
-    // Password diambil dari kolom Sign Up yang sudah tersedia.
-    final password = _passC.text;
-
-    if (password.length < 8) {
-      _info('Isi password minimal 8 karakter terlebih dahulu.');
-      return;
-    }
 
     setState(() {
       _isGoogleLoading = true;
     });
 
     try {
-      // Pilih akun Google asli.
+      // Pilih akun Google asli. Form diabaikan; nama & email diambil dari akun
+      // Google. Akun belum aktif sampai OTP email diverifikasi.
       final idToken = await GoogleAuth.signInAndGetIdToken();
+      final data = await AuthApi.registerWithGoogle(idToken: idToken);
+      final user = data['user'];
+      final email = user is Map ? (user['email']?.toString().trim() ?? '') : '';
+      final tokenSementara = data['token']?.toString() ?? '';
 
       if (!mounted) return;
 
-      // Daftarkan akun dan kirim OTP ke email Google.
-      final result = await AuthApi.registerWithGoogle(
-        idToken: idToken,
-        password: password,
-      );
-
-      if (!mounted) return;
-
-      final email = result.email;
-
-      if (email == null || email.isEmpty) {
-        _info('Email Google tidak ditemukan.');
+      if (email.isEmpty || tokenSementara.isEmpty) {
+        _info('Data akun Google tidak lengkap. Coba lagi.');
         return;
       }
 
-      // Masuk ke halaman verifikasi OTP.
-      Navigator.of(context).pushReplacement(
+      // Wajib membuat kata sandi PETENG sebelum lanjut ke verifikasi OTP.
+      final tersimpan = await _showBuatSandiDialog(authToken: tokenSementara);
+
+      if (!mounted || !tersimpan) return;
+
+      // Kirim OTP ke email Google setelah kata sandi berhasil dibuat.
+      String? peringatanKirim;
+      String? debugCode;
+
+      try {
+        final verifikasi = await AuthApi.resendVerification(email: email);
+        debugCode = verifikasi.debugCode;
+
+        if (!verifikasi.emailSent && debugCode == null) {
+          peringatanKirim = verifikasi.message;
+        }
+      } on AuthException catch (e) {
+        peringatanKirim = e.message;
+      } catch (_) {
+        peringatanKirim =
+            'Gagal mengirim kode OTP. Gunakan tombol kirim ulang di halaman verifikasi.';
+      }
+
+      if (!mounted) return;
+
+      if (peringatanKirim != null) {
+        _info(peringatanKirim);
+      }
+
+      Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(
-          builder: (_) =>
-              VerifyEmailPage(email: email, debugCode: result.debugCode),
+          builder: (_) => VerifyEmailPage(email: email, debugCode: debugCode),
         ),
+        (route) => false,
       );
     } on AuthException catch (e) {
       if (!mounted) return;
+      if (e.code == 'google_dibatalkan') return;
+      if (e.code == 'email_terdaftar') {
+        await _showSudahTerdaftar();
+        return;
+      }
       _info(e.message);
     } catch (_) {
       if (!mounted) return;
@@ -150,6 +171,238 @@ class _SignUpPageState extends State<SignUpPage> {
         });
       }
     }
+  }
+
+  Future<void> _showSudahTerdaftar() async {
+    if (!mounted) return;
+
+    final keLogin = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        icon: Icon(
+          Icons.info_outline_rounded,
+          color: AppColors.brand,
+          size: 44,
+        ),
+        title: Text(
+          'Akun Sudah Terdaftar',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'Akun ini sudah terdaftar. Silakan Login.',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.poppins(fontSize: 13),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              'Tutup',
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            ),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.brandFill),
+            child: Text(
+              'Login',
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (keLogin == true && mounted) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginPage()),
+        (route) => false,
+      );
+    }
+  }
+
+  Future<bool> _showBuatSandiDialog({required String authToken}) async {
+    if (!mounted) return false;
+
+    final sandiC = TextEditingController();
+    final konfirmasiC = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    var obscureSandi = true;
+    var obscureKonfirmasi = true;
+    var menyimpan = false;
+    String? error;
+
+    final tersimpan = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            icon: Icon(
+              Icons.lock_outline_rounded,
+              color: AppColors.brand,
+              size: 42,
+            ),
+            title: Text(
+              'Buat Kata Sandi PETENG',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+            ),
+            content: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Buat kata sandi PETENG untuk login lewat form email + '
+                      'password. Kata sandi ini terpisah dari password akun '
+                      'Google. Setelah disimpan, kode OTP akan dikirim ke '
+                      'email kamu.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(fontSize: 12.5, height: 1.4),
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: sandiC,
+                      obscureText: obscureSandi,
+                      style: GoogleFonts.poppins(fontSize: 13),
+                      validator: (v) {
+                        if (v == null || v.isEmpty) {
+                          return 'Kata sandi wajib diisi';
+                        }
+                        if (v.length < 8) {
+                          return 'Minimal 8 karakter';
+                        }
+                        return null;
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Kata Sandi PETENG',
+                        hintText: 'Minimal 8 karakter',
+                        prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureSandi
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 20,
+                          ),
+                          onPressed: () => setDialogState(
+                            () => obscureSandi = !obscureSandi,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: konfirmasiC,
+                      obscureText: obscureKonfirmasi,
+                      style: GoogleFonts.poppins(fontSize: 13),
+                      validator: (v) {
+                        if (v == null || v.isEmpty) {
+                          return 'Konfirmasi kata sandi wajib diisi';
+                        }
+                        if (v != sandiC.text) {
+                          return 'Konfirmasi kata sandi tidak cocok';
+                        }
+                        return null;
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Ulangi Kata Sandi',
+                        prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureKonfirmasi
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 20,
+                          ),
+                          onPressed: () => setDialogState(
+                            () => obscureKonfirmasi = !obscureKonfirmasi,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                          error!,
+                          style: GoogleFonts.poppins(
+                            fontSize: 11.5,
+                            color: const Color(0xFFB3261E),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actionsAlignment: MainAxisAlignment.center,
+            actions: [
+              FilledButton(
+                onPressed: menyimpan
+                    ? null
+                    : () async {
+                        if (!(formKey.currentState?.validate() ?? false)) {
+                          return;
+                        }
+                        setDialogState(() {
+                          menyimpan = true;
+                          error = null;
+                        });
+                        try {
+                          await AuthApi.setPassword(
+                            passwordBaru: sandiC.text,
+                            authToken: authToken,
+                          );
+                          if (ctx.mounted) Navigator.of(ctx).pop(true);
+                        } on AuthException catch (e) {
+                          setDialogState(() {
+                            menyimpan = false;
+                            error = e.message;
+                          });
+                        } catch (_) {
+                          setDialogState(() {
+                            menyimpan = false;
+                            error = 'Gagal menyimpan kata sandi. Coba lagi.';
+                          });
+                        }
+                      },
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.brandFill,
+                ),
+                child: menyimpan
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(
+                        'Simpan',
+                        style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    sandiC.dispose();
+    konfirmasiC.dispose();
+
+    return tersimpan == true;
   }
 
   static const double _maxW = 420;
@@ -255,7 +508,7 @@ class _SignUpPageState extends State<SignUpPage> {
                   (v == null || v.trim().isEmpty) ? 'Nama wajib diisi' : null,
             ),
 
-            const _Label('Nomor Telfon'),
+            const _Label('Nomor Telepon'),
 
             _Field(
               controller: _teleponC,
@@ -269,12 +522,12 @@ class _SignUpPageState extends State<SignUpPage> {
                 final t = (v ?? '').trim();
 
                 if (t.isEmpty) {
-                  return 'Nomor telfon wajib diisi';
+                  return 'Nomor Telepon wajib diisi';
                 }
 
                 final ok = RegExp(r'^\+?[0-9]{8,15}$').hasMatch(t);
 
-                return ok ? null : 'Nomor telfon tidak valid';
+                return ok ? null : 'Nomor Telepon tidak valid';
               },
             ),
 
@@ -341,7 +594,7 @@ class _SignUpPageState extends State<SignUpPage> {
                 width: 150,
                 height: 42,
                 child: ElevatedButton(
-                  onPressed: _isLoading ? null : _submit,
+                  onPressed: (_isLoading || _isGoogleLoading) ? null : _submit,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.brandFill,
                     foregroundColor: Colors.white,
@@ -402,7 +655,9 @@ class _SignUpPageState extends State<SignUpPage> {
               children: [
                 _SocialButton(
                   semanticLabel: 'Daftar dengan Google',
-                  onTap: _isGoogleLoading ? () {} : _signInWithGoogle,
+                  onTap: (_isLoading || _isGoogleLoading)
+                      ? null
+                      : _signInWithGoogle,
                   child: _isGoogleLoading
                       ? const SizedBox(
                           width: 16,
@@ -420,18 +675,6 @@ class _SignUpPageState extends State<SignUpPage> {
                             color: const Color(0xFF4285F4),
                           ),
                         ),
-                ),
-
-                const SizedBox(width: 24),
-
-                _SocialButton(
-                  semanticLabel: 'Daftar dengan Facebook',
-                  onTap: () => _info('Daftar dengan Facebook belum tersedia.'),
-                  child: const Icon(
-                    Icons.facebook,
-                    size: 20,
-                    color: Color(0xFF1877F2),
-                  ),
                 ),
               ],
             ),
@@ -698,7 +941,7 @@ class _SocialButton extends StatelessWidget {
   });
 
   final Widget child;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String semanticLabel;
 
   @override

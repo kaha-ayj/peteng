@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/auth_api.dart';
+import '../services/google_auth.dart';
 import '../services/push_notifikasi.dart';
 import '../theme/app_theme.dart';
 import 'laporan_saya_page.dart';
@@ -281,6 +282,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
     if (keluar != true) return;
 
+    await GoogleAuth.signOut();
     await AuthApi.logout();
     if (!mounted) return;
 

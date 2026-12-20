@@ -79,7 +79,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
           return item.isDiterima &&
               (item.status == 'diterima' || item.status == 'selesai');
         case 2: // Ditolak AI
-          return item.isDitolak;
+          return item.isGagalValidasiAi;
         case 3: // Menunggu Validasi
           return item.isMenunggu;
         case 4: // Diproses Dishub
@@ -375,6 +375,19 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
     );
   }
 
+  Future<void> _perbaikiLaporan() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const LaporPage()));
+    if (!mounted) return;
+    await _muatLaporan(sinkronkan: true);
+  }
+
+  void _tutupDanPerbaikiLaporan(BuildContext sheetCtx) {
+    Navigator.of(sheetCtx).pop();
+    _perbaikiLaporan();
+  }
+
   Widget _buildReportCard(LaporanWargaItem item) {
     final statusColor = _statusColor(item.status);
     final statusIcon = _statusIcon(item.status);
@@ -568,6 +581,31 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
                   _buildMilestoneRoadmap(item)
                 else
                   _buildAiStatusBanner(item),
+                if (item.isGagalValidasiAi && !widget.roadmap) ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 38,
+                    child: OutlinedButton.icon(
+                      onPressed: _perbaikiLaporan,
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: Text(
+                        'Perbaiki Laporan',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.brand,
+                        side: BorderSide(color: AppColors.border),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -838,6 +876,44 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
       );
     }
 
+    if (item.isGagalValidasi) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFC27605).withValues(alpha: .08),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: const Color(0xFFC27605).withValues(alpha: .2),
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(
+              Icons.warning_amber_rounded,
+              size: 16,
+              color: Color(0xFFC27605),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                item.alasanPenolakan != null && item.alasanPenolakan!.isNotEmpty
+                    ? 'Validasi AI gagal: ${item.alasanPenolakan}'
+                    : 'Validasi AI gagal karena kendala teknis. Silakan perbaiki laporan dan kirim ulang.',
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  color: const Color(0xFFC27605),
+                  height: 1.35,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     if (item.isDiterima) {
       return Container(
         width: double.infinity,
@@ -950,6 +1026,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
     return switch (status.toLowerCase()) {
       'diterima' => const Color(0xFF1E8E6B),
       'ditolak' => const Color(0xFFD92745),
+      'gagal_validasi' => const Color(0xFFC27605),
       'diproses_ai' => const Color(0xFFC27605),
       'diproses' => const Color(0xFF2C6BB3),
       'selesai' => const Color(0xFF16834A),
@@ -961,6 +1038,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
     return switch (status.toLowerCase()) {
       'diterima' => Icons.check_circle_rounded,
       'ditolak' => Icons.cancel_rounded,
+      'gagal_validasi' => Icons.warning_amber_rounded,
       'diproses_ai' => Icons.auto_awesome,
       'diproses' => Icons.engineering_rounded,
       'selesai' => Icons.task_alt_rounded,
@@ -1101,6 +1179,32 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
                         return _buildTimeline(item);
                       },
                     ),
+                    if (item.isGagalValidasiAi && !widget.roadmap) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: ElevatedButton.icon(
+                          onPressed: () => _tutupDanPerbaikiLaporan(ctx),
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: Text(
+                            'Perbaiki Laporan',
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.brandFill,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     if (item.lokasi.isNotEmpty) ...[
                       _detailRow(
@@ -1327,6 +1431,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
     final diajukanDone = true;
     final validasiDone = !item.isMenunggu;
     final isDitolak = item.isDitolak;
+    final isGagal = item.isGagalValidasi;
     final penanganan = item.statusPenanganan.toLowerCase();
     final dalamPenanganan =
         penanganan == 'dalam_penanganan' || item.status == 'diproses';
@@ -1361,19 +1466,25 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
           _timelineStep(
             title: isDitolak
                 ? 'Validasi AI: Ditolak'
-                : (validasiDone
-                      ? 'Validasi AI: Diterima'
-                      : 'Validasi AI: Menunggu'),
+                : (isGagal
+                      ? 'Validasi AI: Gagal'
+                      : (validasiDone
+                            ? 'Validasi AI: Diterima'
+                            : 'Validasi AI: Menunggu')),
             desc: isDitolak
                 ? 'Foto tidak memenuhi syarat kondisi penerangan jalan.'
-                : (validasiDone
-                      ? 'Kondisi kegelapan jalan terverifikasi.'
-                      : 'Sedang dianalisis oleh AI.'),
+                : (isGagal
+                      ? 'Validasi AI mengalami gangguan teknis. Silakan perbaiki laporan dan kirim ulang.'
+                      : (validasiDone
+                            ? 'Kondisi kegelapan jalan terverifikasi.'
+                            : 'Sedang dianalisis oleh AI.')),
             done: validasiDone,
-            isError: isDitolak,
+            isError: isDitolak || isGagal,
+            errorColor: isGagal ? const Color(0xFFC27605) : null,
+            errorIcon: isGagal ? Icons.warning_amber_rounded : null,
             isLast: false,
           ),
-          if (!isDitolak) ...[
+          if (!isDitolak && !isGagal) ...[
             _timelineStep(
               title: 'Penanganan Dishub',
               desc: menungguBukti
@@ -1426,10 +1537,12 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
     required String desc,
     required bool done,
     bool isError = false,
+    Color? errorColor,
+    IconData? errorIcon,
     bool isLast = false,
   }) {
     final color = isError
-        ? const Color(0xFFD92745)
+        ? (errorColor ?? const Color(0xFFD92745))
         : (done ? const Color(0xFF1E8E6B) : AppColors.muted);
 
     return Row(
@@ -1446,7 +1559,7 @@ class _LaporanSayaPageState extends State<LaporanSayaPage>
               ),
               child: Icon(
                 isError
-                    ? Icons.close
+                    ? (errorIcon ?? Icons.close)
                     : (done ? Icons.check : Icons.circle_outlined),
                 size: 11,
                 color: done ? Colors.white : color,

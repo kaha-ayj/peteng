@@ -17,7 +17,10 @@ const String kLogoAsset = 'lib/assets/images/logo_bulet.png';
 const bool kShowLogoMarker = true;
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key, this.initialEmail, this.notice});
+
+  final String? initialEmail;
+  final String? notice;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -31,12 +34,28 @@ class _LoginPageState extends State<LoginPage> {
   final _recaptchaKey = GlobalKey<GoogleRecaptchaState>();
 
   bool _obscure = true;
-  bool _rememberMe = false;
   bool _isLoading = false;
   bool _isGoogleLoading = false;
 
   String _recaptchaToken = '';
   String? _captchaError;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final email = widget.initialEmail?.trim() ?? '';
+    if (email.isNotEmpty) {
+      _emailC.text = email;
+    }
+
+    final notice = widget.notice?.trim() ?? '';
+    if (notice.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _info(notice);
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -79,7 +98,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _submit() async {
-    if (_isLoading) return;
+    if (_isLoading || _isGoogleLoading) return;
 
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
@@ -131,6 +150,12 @@ class _LoginPageState extends State<LoginPage> {
         return;
       }
 
+      if (e.code == 'akun_belum_terdaftar' ||
+          e.code == 'email_tidak_ditemukan') {
+        await _showAkunBelumTerdaftar();
+        return;
+      }
+
       if (!captchaVerified ||
           e.code == 'captcha_invalid' ||
           e.code == 'captcha_required') {
@@ -152,8 +177,58 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  Future<void> _showAkunBelumTerdaftar() async {
+    if (!mounted) return;
+
+    final keSignUp = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        icon: const Icon(
+          Icons.warning_amber_rounded,
+          color: Color(0xFFB3261E),
+          size: 44,
+        ),
+        title: Text(
+          'Akun Belum Terdaftar',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'Akun ini belum terdaftar. Silakan Sign Up terlebih dahulu.',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.poppins(fontSize: 13),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              'Tutup',
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            ),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.brandFill),
+            child: Text(
+              'Sign Up',
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (keSignUp == true && mounted) {
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const SignUpPage()));
+    }
+  }
+
   Future<void> _signInWithGoogle() async {
-    if (_isGoogleLoading) return;
+    if (_isGoogleLoading || _isLoading) return;
 
     FocusScope.of(context).unfocus();
 
@@ -173,6 +248,12 @@ class _LoginPageState extends State<LoginPage> {
       );
     } on AuthException catch (e) {
       if (!mounted) return;
+      if (e.code == 'google_dibatalkan') return;
+      if (e.code == 'akun_belum_terdaftar' ||
+          e.code == 'email_tidak_ditemukan') {
+        await _showAkunBelumTerdaftar();
+        return;
+      }
       _info(e.message);
     } catch (_) {
       if (!mounted) return;
@@ -364,13 +445,9 @@ class _LoginPageState extends State<LoginPage> {
                       width: 20,
                       height: 20,
                       child: Checkbox(
-                        value: _rememberMe,
+                        value: false,
                         activeColor: AppColors.brand,
-                        onChanged: (value) {
-                          setState(() {
-                            _rememberMe = value ?? false;
-                          });
-                        },
+                        onChanged: null,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -384,22 +461,12 @@ class _LoginPageState extends State<LoginPage> {
                   ],
                 ),
 
-                GestureDetector(
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Fitur lupa password belum tersedia.'),
-                      ),
-                    );
-                  },
-                  child: Text(
-                    'Forgot Password?',
-                    style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      color: AppColors.brand,
-                      fontWeight: FontWeight.w600,
-                      decoration: TextDecoration.underline,
-                    ),
+                Text(
+                  'Forgot Password?',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -412,7 +479,10 @@ class _LoginPageState extends State<LoginPage> {
                 width: 130,
                 height: 42,
                 child: ElevatedButton(
-                  onPressed: (_isLoading || _recaptchaToken.isEmpty)
+                  onPressed:
+                      (_isLoading ||
+                          _isGoogleLoading ||
+                          _recaptchaToken.isEmpty)
                       ? null
                       : _submit,
                   style: ElevatedButton.styleFrom(
@@ -479,7 +549,9 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 _SocialButton(
                   semanticLabel: 'Login dengan Google',
-                  onTap: _isGoogleLoading ? () {} : _signInWithGoogle,
+                  onTap: (_isLoading || _isGoogleLoading)
+                      ? null
+                      : _signInWithGoogle,
                   child: _isGoogleLoading
                       ? const SizedBox(
                           width: 16,
@@ -497,18 +569,6 @@ class _LoginPageState extends State<LoginPage> {
                             color: const Color(0xFF4285F4),
                           ),
                         ),
-                ),
-
-                const SizedBox(width: 24),
-
-                _SocialButton(
-                  semanticLabel: 'Login dengan Facebook',
-                  onTap: () => _info('Login dengan Facebook'),
-                  child: const Icon(
-                    Icons.facebook,
-                    size: 20,
-                    color: Color(0xFF1877F2),
-                  ),
                 ),
               ],
             ),
@@ -773,7 +833,7 @@ class _SocialButton extends StatelessWidget {
   });
 
   final Widget child;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String semanticLabel;
 
   @override

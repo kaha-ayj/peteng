@@ -68,6 +68,12 @@ class LaporanWargaItem {
 
   bool get isDitolak => status.toLowerCase() == 'ditolak';
 
+  bool get isGagalValidasi => status.toLowerCase() == 'gagal_validasi';
+
+  /// Laporan yang gagal di tahap validasi AI, baik ditolak maupun gangguan
+  /// teknis. Keduanya bisa diperbaiki dengan mengirim laporan baru.
+  bool get isGagalValidasiAi => isDitolak || isGagalValidasi;
+
   bool get isDiterima =>
       status.toLowerCase() == 'diterima' ||
       status.toLowerCase() == 'diproses' ||
@@ -75,8 +81,7 @@ class LaporanWargaItem {
 
   bool get isMenunggu =>
       status.toLowerCase() == 'diajukan' ||
-      status.toLowerCase() == 'diproses_ai' ||
-      status.toLowerCase() == 'gagal_validasi';
+      status.toLowerCase() == 'diproses_ai';
 
   bool get selesaiDitangani =>
       statusPenanganan.toLowerCase() == 'selesai_ditangani' ||

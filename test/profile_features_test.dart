@@ -34,6 +34,27 @@ void main() {
     expect(find.text('Ditolak AI'), findsWidgets);
   });
 
+  testWidgets('halaman Laporan Saya menampilkan laporan gagal validasi', (
+    tester,
+  ) async {
+    await LaporanWargaStore.simpan(
+      id: 'LPR-TEST-GAGAL',
+      kategori: 'PJU Redup',
+      deskripsi: 'Lampu redup',
+      lokasi: 'Jl. Contoh Indramayu',
+      tingkat: 2,
+      status: 'gagal_validasi',
+      alasanPenolakan: 'Layanan validasi sedang gangguan',
+    );
+
+    await tester.pumpWidget(const MaterialApp(home: LaporanSayaPage()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Validasi Gagal'), findsWidgets);
+    expect(find.textContaining('Validasi AI gagal'), findsWidgets);
+    expect(find.text('Perbaiki Laporan'), findsWidgets);
+  });
+
   testWidgets(
     'halaman Status Laporan menampilkan milestone penanganan Dishub',
     (tester) async {

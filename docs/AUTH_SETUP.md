@@ -23,6 +23,9 @@ ALTER TABLE public.warga
   ADD COLUMN IF NOT EXISTS auth_provider text NOT NULL DEFAULT 'local';
 
 ALTER TABLE public.warga
+  ADD COLUMN IF NOT EXISTS password_set boolean NOT NULL DEFAULT true;
+
+ALTER TABLE public.warga
   ADD COLUMN IF NOT EXISTS verification_token text;
 
 ALTER TABLE public.warga
@@ -38,6 +41,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS warga_google_id_unique
 
 Catatan: user lama otomatis `email_verified = true` agar tidak terkunci.
 Akun baru dibuat dengan `email_verified = false` sampai kodenya diverifikasi.
+`password_set = false` dipakai untuk akun Google yang belum membuat kata sandi
+PETENG; akun lokal dan akun lama bernilai `true`.
 
 ## 2. Konfigurasi backend `.env`
 
@@ -138,8 +143,25 @@ Kalau IP laptop berubah, cukup ganti dua nilai di atas. Jangan lupa
 3. Buka halaman verifikasi di aplikasi → masukkan kode → `email_verified = true`.
 4. **Login** dengan email + password → dapat JWT.
 5. Login sebelum verifikasi → aplikasi otomatis membuka halaman verifikasi.
-6. **Login Google** → backend memverifikasi ID token ke Google, membuat/menautkan
-   akun di tabel `warga`, lalu menerbitkan JWT.
+6. Login dengan email yang belum terdaftar → muncul peringatan
+   *"Akun belum terdaftar. Silakan Sign Up terlebih dahulu."*
+7. **Daftar dengan Google** (ikon Google di halaman Sign Up) → form boleh kosong;
+   backend memverifikasi ID token lalu membuat akun `auth_provider = google`
+   dengan `email_verified = false` (belum aktif sampai OTP diverifikasi).
+8. Setelah daftar dengan Google, aplikasi **mewajibkan** pembuatan **kata sandi
+   PETENG** (tidak ada pilihan "Nanti Saja"). Token dari register hanya dipakai
+   sementara di memori untuk membuat kata sandi dan tidak disimpan sebagai sesi
+   login. Setelah kata sandi tersimpan, aplikasi meminta backend mengirim OTP ke
+   email Google lalu membuka halaman verifikasi OTP. Setelah OTP benar, pengguna
+   diarahkan ke halaman Login (email terisi otomatis) untuk melewati captcha
+   sebelum masuk Home.
+9. **Login Google** → backend memverifikasi ID token ke Google dan hanya masuk ke
+   akun yang sudah terdaftar **dan sudah terverifikasi OTP** (menautkan
+   `google_id` bila akun lokal dengan email sama). Akun Google yang belum
+   terdaftar mendapat peringatan untuk Sign Up; akun yang belum verifikasi
+   ditolak dengan kode `email_belum_diverifikasi`.
+10. Akun Google yang sudah punya kata sandi PETENG bisa login lewat form
+    email + password setelah email terverifikasi; captcha tetap diwajibkan.
 
 ## 6. Endpoint backend
 
@@ -148,7 +170,9 @@ Kalau IP laptop berubah, cukup ganti dua nilai di atas. Jangan lupa
 | POST | `/api/warga/register` | Buat akun + kirim OTP |
 | POST | `/api/warga/verify-email` | `{ "email": "...", "code": "123456" }` |
 | POST | `/api/warga/resend-verification` | `{ "email": "..." }` |
-| POST | `/api/warga/google` | `{ "id_token": "..." }` |
+| POST | `/api/warga/google` | Login Google `{ "id_token": "..." }` (akun harus sudah terdaftar) |
+| POST | `/api/warga/google/register` | Daftar akun Google baru `{ "id_token": "..." }` |
+| POST | `/api/warga/set-password` | Buat/ubah kata sandi PETENG (Bearer token) |
 | GET | `/api/warga/verify-email?email=&code=` | Link verifikasi dari email |
 | POST | `/api/warga/login` | Login email + password |
 

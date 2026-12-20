@@ -67,8 +67,7 @@ class AuthApi {
       throw const AuthException('Server terlalu lama merespons. Coba lagi.');
     } catch (_) {
       throw const AuthException(
-        'Tidak bisa terhubung ke server. Pastikan backend menyala dan '
-        'HP satu jaringan dengan laptop.',
+        'Tidak bisa terhubung ke server. Periksa koneksi internet lalu coba lagi.',
       );
     }
 
@@ -140,21 +139,13 @@ class AuthApi {
     );
   }
 
-  static Future<RegisterResult> registerWithGoogle({
+  /// Daftar akun baru lewat akun Google. Akun belum terverifikasi sampai OTP
+  /// email selesai; token yang dikembalikan hanya dipakai sementara di memori
+  /// untuk membuat kata sandi PETENG dan tidak disimpan sebagai sesi login.
+  static Future<Map<String, dynamic>> registerWithGoogle({
     required String idToken,
-    required String password,
   }) async {
-    final data = await _post('/google', {
-      'id_token': idToken,
-      'password': password,
-    });
-
-    return RegisterResult(
-      message: (data['message'] ?? 'Akun berhasil dibuat.').toString(),
-      emailSent: data['email_sent'] == true,
-      debugCode: data['debug_code']?.toString(),
-      email: data['email']?.toString(),
-    );
+    return _post('/google/register', {'id_token': idToken});
   }
 
   static Future<void> verifyEmail({
@@ -191,11 +182,9 @@ class AuthApi {
   static Future<String> verifyRecaptcha({
     required String recaptchaToken,
   }) async {
-    final data = await _post(
-      '/captcha/verify',
-      {'recaptcha_token': recaptchaToken.trim()},
-      prefix: '',
-    );
+    final data = await _post('/captcha/verify', {
+      'recaptcha_token': recaptchaToken.trim(),
+    }, prefix: '');
 
     final token = data['captcha_token']?.toString().trim() ?? '';
 
@@ -367,58 +356,45 @@ class AuthApi {
   /// UBAH KATA SANDI
   /// ================================================================
 
-  static Future<void> changePassword({
-    required String passwordLama,
+  /// Membuat atau mengubah kata sandi PETENG.
+  /// [passwordLama] boleh kosong untuk akun Google yang belum pernah punya
+  /// kata sandi PETENG.
+  /// [authToken] dipakai untuk token sementara dari register Google yang belum
+  /// disimpan sebagai sesi login. Jika null, token diambil dari sesi tersimpan.
+  static Future<void> setPassword({
+    String? passwordLama,
     required String passwordBaru,
+    String? authToken,
   }) async {
-    final token = await getToken();
+    final pakaiSesiTersimpan = authToken == null;
+    final token = authToken ?? await getToken();
     if (token == null || token.isEmpty) {
       throw const AuthException(
         'Sesi login telah berakhir. Silakan login kembali.',
       );
     }
 
-    final candidatePaths = ['/change-password', '/ubah-password', '/password'];
+    final data = await _post(
+      '/set-password',
+      {
+        'password_baru': passwordBaru,
+        if (passwordLama != null && passwordLama.isNotEmpty)
+          'password_lama': passwordLama,
+      },
+      headers: {'Authorization': 'Bearer $token'},
+    );
 
-    for (final path in candidatePaths) {
-      try {
-        final uri = Uri.parse('$kApiBaseUrl/warga$path');
-        final res = await http
-            .post(
-              uri,
-              headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'Authorization': 'Bearer $token',
-              },
-              body: jsonEncode({
-                'password_lama': passwordLama,
-                'password_baru': passwordBaru,
-                'current_password': passwordLama,
-                'new_password': passwordBaru,
-              }),
-            )
-            .timeout(const Duration(seconds: 10));
-
-        if (res.statusCode >= 200 && res.statusCode < 300) {
-          return;
-        }
-
-        if (res.statusCode == 400 ||
-            res.statusCode == 401 ||
-            res.statusCode == 422) {
-          final decoded = jsonDecode(res.body);
-          final pesan =
-              (decoded is Map ? (decoded['message'] ?? decoded['error']) : null)
-                  ?.toString();
-          throw AuthException(pesan ?? 'Kata sandi lama tidak sesuai.');
-        }
-      } on AuthException {
-        rethrow;
-      } catch (_) {
-        // Coba path berikutnya
-      }
+    final user = data['user'];
+    if (pakaiSesiTersimpan && user is Map) {
+      await updateCurrentUser(Map<String, dynamic>.from(user));
     }
+  }
+
+  static Future<void> changePassword({
+    String? passwordLama,
+    required String passwordBaru,
+  }) async {
+    await setPassword(passwordLama: passwordLama, passwordBaru: passwordBaru);
   }
 
   static Future<void> logout() async {
