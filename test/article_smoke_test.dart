@@ -60,17 +60,66 @@ void main() {
     expect(hasil.last.sumber, 'Kompas.com');
   });
 
-  testWidgets('halaman artikel tampil dan memuat feed', (tester) async {
+  testWidgets('halaman artikel menampilkan semua artikel dari backend', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({});
-    await tester.pumpWidget(const MaterialApp(home: ArticlePage()));
+    final waktu = DateTime(2026, 12, 7, 10);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ArticlePage(
+          ambilArtikel: () async => [
+            ArtikelDishub(
+              judul: 'Perbaikan PJU Jalan Raya Indramayu',
+              isi: 'Lampu jalan yang dilaporkan warga sudah diganti.',
+              link: '',
+              sumber: 'Dishub Indramayu',
+              kategori: 'PJU',
+              waktu: waktu,
+              perbaikan: true,
+            ),
+            ArtikelDishub(
+              judul: 'Pengumuman Penutupan Jalan',
+              isi: 'Ruas jalan ditutup sementara untuk perbaikan.',
+              link: '',
+              sumber: 'Dishub Indramayu',
+              kategori: 'PENGUMUMAN',
+              waktu: waktu,
+            ),
+          ],
+        ),
+      ),
+    );
 
     expect(find.text('Artikel & Kabar Indramayu'), findsOneWidget);
 
-    for (var i = 0; i < 5; i++) {
-      await tester.pump(const Duration(seconds: 1));
-    }
+    await tester.pumpAndSettle();
 
-    expect(find.text('Kabar Indramayu'), findsOneWidget);
-    expect(find.textContaining('Laporan Warga'), findsWidgets);
+    // Artikel perbaikan dan artikel biasa sama-sama tampil.
+    expect(find.text('Perbaikan PJU Jalan Raya Indramayu'), findsOneWidget);
+    expect(find.text('Pengumuman Penutupan Jalan'), findsOneWidget);
+    expect(find.text('Artikel Dishub'), findsOneWidget);
+    expect(find.text('2 item'), findsOneWidget);
+    expect(find.text('Perbaikan'), findsWidgets);
+    expect(find.text('PENGUMUMAN'), findsWidgets);
+  });
+
+  testWidgets('halaman artikel menampilkan empty state saat backend kosong', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ArticlePage(ambilArtikel: () async => const <ArtikelDishub>[]),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Belum ada artikel yang dipublikasikan Dishub.'),
+      findsOneWidget,
+    );
   });
 }

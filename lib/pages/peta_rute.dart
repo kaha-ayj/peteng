@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'article_page.dart';
 import 'home.dart' show AppColors;
 import '../theme/app_theme.dart';
+import 'navigasi_page.dart';
 import 'place_search.dart';
 import '../services/route_api.dart';
 import '../widgets/profile_button.dart';
@@ -390,8 +391,19 @@ class _PetaRutePageState extends State<PetaRutePage> {
       _snack('Pilih titik berangkat dan tujuan dulu.');
       return;
     }
-    // TODO: navigasi langkah-demi-langkah belum ada.
-    _snack('Navigasi langkah-demi-langkah belum tersedia.');
+
+    final route = _routes[_selected];
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NavigasiPage(
+          route: route,
+          origin: _origin,
+          destination: _dest,
+          originLabel: _originLabel ?? 'Titik awal',
+          destLabel: _destLabel ?? 'Tujuan',
+        ),
+      ),
+    );
   }
 
   void _onNavTap(int i) {

@@ -1,54 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'home.dart' show AppColors, AppBottomNav;
 import '../theme/app_theme.dart';
 import '../services/berita_api.dart';
-import '../widgets/safe_image.dart';
+import '../widgets/artikel_detail_sheet.dart';
 import 'peta_rute.dart';
 import 'lapor.dart';
 import '../widgets/profile_button.dart';
 
-class ArticleModel {
-  const ArticleModel({
-    required this.title,
-    required this.description,
-    required this.tag,
-    required this.source,
-    required this.time,
-    required this.tagColor,
-    this.url,
-    this.gambar,
-    this.gambarSebelum,
-  });
-
-  final String title;
-  final String description;
-  final String tag;
-  final String source;
-  final String time;
-  final Color tagColor;
-  final String? url;
-  final String? gambar;
-  final String? gambarSebelum;
-}
-
-class _Feed {
-  const _Feed({
-    required this.dishub,
-    required this.berita,
-    required this.beritaOffline,
-  });
-
-  final List<ArticleModel> dishub;
-  final List<ArticleModel> berita;
-  final bool beritaOffline;
-}
-
 class ArticlePage extends StatefulWidget {
-  const ArticlePage({super.key});
+  const ArticlePage({super.key, this.ambilArtikel});
+
+  /// Opsional untuk pengujian; default memakai [ArtikelApi.ambil].
+  final Future<List<ArtikelDishub>> Function()? ambilArtikel;
 
   @override
   State<ArticlePage> createState() => _ArticlePageState();
@@ -56,23 +22,17 @@ class ArticlePage extends StatefulWidget {
 
 class _ArticlePageState extends State<ArticlePage> {
   final int _navIndex = 3;
-  int _selectedCategory = 0;
+  String _selectedCategory = 'Semua';
   String _searchQuery = '';
   final TextEditingController _searchC = TextEditingController();
-  late Future<_Feed> _futureFeed;
+  late Future<List<ArticleModel>> _futureArtikel;
 
-  final List<String> _categories = [
-    'Semua',
-    'Perbaikan',
-    'Kriminalitas',
-    'Keselamatan',
-    'Penerangan',
-  ];
+  List<String> _categories = const ['Semua'];
 
   @override
   void initState() {
     super.initState();
-    _futureFeed = _muatFeed();
+    _futureArtikel = _muatArtikel();
   }
 
   @override
@@ -102,118 +62,44 @@ class _ArticlePageState extends State<ArticlePage> {
   }
 
   Future<void> _muatUlang() async {
-    final feed = _muatFeed();
-    setState(() => _futureFeed = feed);
-    await feed;
+    final artikel = _muatArtikel();
+    setState(() => _futureArtikel = artikel);
+    await artikel;
   }
 
-  Future<_Feed> _muatFeed() async {
-    // Dua sumber saja: artikel perbaikan Dishub dan berita web/Google News.
-    // Laporan warga mentah tidak lagi ditampilkan di tab Artikel.
-    const batas = Duration(seconds: 10);
-
-    final dishubFuture = ArtikelApi.ambil().timeout(
-      batas,
+  Future<List<ArticleModel>> _muatArtikel() async {
+    // Satu-satunya sumber halaman Artikel: artikel yang dipublikasikan admin
+    // Dishub melalui Web DISHUB.
+    final ambil = widget.ambilArtikel ?? ArtikelApi.ambil;
+    final artikel = await ambil().timeout(
+      const Duration(seconds: 10),
       onTimeout: () => const <ArtikelDishub>[],
     );
-    final beritaFuture = BeritaApi.ambilBeritaIndramayu();
 
-    final dishub = await dishubFuture;
-    var berita = await beritaFuture;
+    final model = artikel.map(articleModelDariDishub).toList();
 
-    final offline = berita.isEmpty;
-    if (offline) berita = _beritaContoh();
+    if (mounted) {
+      final kategori = _susunKategori(model);
+      setState(() {
+        _categories = kategori;
+        if (!kategori.contains(_selectedCategory)) {
+          _selectedCategory = 'Semua';
+        }
+      });
+    }
 
-    return _Feed(
-      dishub: dishub.map(_dariDishub).toList(),
-      berita: berita.map(_dariBerita).toList(),
-      beritaOffline: offline,
-    );
+    return model;
   }
 
-  ArticleModel _dariDishub(ArtikelDishub a) {
-    const tag = 'Perbaikan';
-    final sumber = a.sumber.isNotEmpty ? a.sumber : 'Dishub Indramayu';
-
-    return ArticleModel(
-      title: a.judul,
-      description: a.isi.isEmpty
-          ? 'Artikel perbaikan penerangan jalan dari Dishub Indramayu.'
-          : a.isi,
-      tag: tag,
-      source: sumber,
-      time: labelWaktu(a.waktu),
-      tagColor: _tagColor(tag),
-      url: a.link.isEmpty ? null : a.link,
-      gambar: a.gambar,
-      gambarSebelum: a.gambarSebelum,
-    );
-  }
-
-  ArticleModel _dariBerita(BeritaItem b) {
-    final deskripsi = switch (b.kategori) {
-      'Kriminalitas' =>
-        'Kejahatan jalanan di wilayah Indramayu. Waspadai ruas jalan gelap, '
-            'terutama saat melintas malam hari.',
-      'Penerangan' =>
-        'Kabar penerangan jalan (PJU) di Indramayu dan upaya membuat ruas '
-            'jalan lebih terang.',
-      'Keselamatan' =>
-        'Informasi keselamatan berkendara dan kondisi jalan di Indramayu.',
-      _ => 'Kabar terbaru seputar wilayah Indramayu.',
+  /// Kategori filter mengikuti tag artikel yang benar-benar dikembalikan
+  /// backend supaya filter tetap relevan.
+  List<String> _susunKategori(List<ArticleModel> artikel) {
+    final tag = <String>{
+      for (final a in artikel)
+        if (a.tag.trim().isNotEmpty) a.tag,
     };
-
-    return ArticleModel(
-      title: b.judul,
-      description: deskripsi,
-      tag: b.kategori,
-      source: b.sumber,
-      time: labelWaktu(b.waktu),
-      tagColor: _tagColor(b.kategori),
-      url: b.url,
-    );
-  }
-
-  Color _tagColor(String tag) {
-    final base = switch (tag) {
-      'Perbaikan' => const Color(0xFF1E8E6B),
-      'Artikel' => const Color(0xFF2C6BB3),
-      'Laporan Warga' => const Color(0xFF6B4FBB),
-      'Kriminalitas' => const Color(0xFFD92745),
-      'Keselamatan' => const Color(0xFFC27605),
-      'Penerangan' => const Color(0xFF2C6BB3),
-      'Infrastruktur' => const Color(0xFF16834A),
-      _ => const Color(0xFF46507A),
-    };
-    return AppColors.isDark ? Color.lerp(base, Colors.white, .35)! : base;
-  }
-
-  /// Dipakai kalau perangkat sedang offline / Google News tidak bisa diakses.
-  List<BeritaItem> _beritaContoh() {
-    final sekarang = DateTime.now();
-    return [
-      BeritaItem(
-        judul: 'Waspada Begal di Ruas Jalan Minim Penerangan Indramayu',
-        sumber: 'Contoh Berita',
-        url: '',
-        waktu: sekarang.subtract(const Duration(hours: 2)),
-        kategori: 'Kriminalitas',
-      ),
-      BeritaItem(
-        judul: 'Pemkab Indramayu Perbaiki Lampu Penerangan Jalan',
-        sumber: 'Contoh Berita',
-        url: '',
-        waktu: sekarang.subtract(const Duration(hours: 6)),
-        kategori: 'Penerangan',
-      ),
-      BeritaItem(
-        judul: 'Tips Aman Berkendara Malam Hari di Jalan Minim Lampu',
-        sumber: 'Contoh Berita',
-        url: '',
-        waktu: sekarang.subtract(const Duration(days: 1)),
-        kategori: 'Keselamatan',
-      ),
-    ];
+    final urut = tag.toList()..sort();
+    return ['Semua', ...urut];
   }
 
   @override
@@ -294,8 +180,7 @@ class _ArticlePageState extends State<ArticlePage> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Artikel perbaikan dari Dishub dan kabar penerangan jalan '
-                'di sekitar Indramayu.',
+                'Artikel yang dipublikasikan Dishub Indramayu.',
                 style: GoogleFonts.poppins(
                   fontSize: 12,
                   color: AppColors.muted,
@@ -330,7 +215,7 @@ class _ArticlePageState extends State<ArticlePage> {
         textInputAction: TextInputAction.search,
         style: GoogleFonts.poppins(fontSize: 13, color: AppColors.ink),
         decoration: InputDecoration(
-          hintText: 'Cari artikel atau berita...',
+          hintText: 'Cari artikel...',
           hintStyle: GoogleFonts.poppins(fontSize: 13, color: AppColors.muted),
           prefixIcon: Icon(Icons.search, color: AppColors.brand, size: 22),
           suffixIcon: _searchQuery.isEmpty
@@ -356,7 +241,7 @@ class _ArticlePageState extends State<ArticlePage> {
       scrollDirection: Axis.horizontal,
       child: Row(
         children: List.generate(_categories.length, (i) {
-          final active = i == _selectedCategory;
+          final active = _categories[i] == _selectedCategory;
           return Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
@@ -375,7 +260,8 @@ class _ArticlePageState extends State<ArticlePage> {
               side: active
                   ? BorderSide.none
                   : BorderSide(color: AppColors.border),
-              onSelected: (_) => setState(() => _selectedCategory = i),
+              onSelected: (_) =>
+                  setState(() => _selectedCategory = _categories[i]),
             ),
           );
         }),
@@ -384,7 +270,8 @@ class _ArticlePageState extends State<ArticlePage> {
   }
 
   bool _cocok(ArticleModel a, String query) {
-    final kategoriCocok = _selectedCategory == 0 || a.tag == _categories[_selectedCategory];
+    final kategoriCocok =
+        _selectedCategory == 'Semua' || a.tag == _selectedCategory;
     if (!kategoriCocok) return false;
     if (query.isEmpty) return true;
     return a.title.toLowerCase().contains(query) ||
@@ -394,8 +281,8 @@ class _ArticlePageState extends State<ArticlePage> {
   }
 
   Widget _buildFeed() {
-    return FutureBuilder<_Feed>(
-      future: _futureFeed,
+    return FutureBuilder<List<ArticleModel>>(
+      future: _futureArtikel,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Center(
@@ -406,10 +293,10 @@ class _ArticlePageState extends State<ArticlePage> {
           );
         }
 
-        final feed = snapshot.data;
-        if (feed == null) {
+        final artikel = snapshot.data;
+        if (artikel == null) {
           return _pesanKosong(
-            'Gagal memuat berita.',
+            'Gagal memuat artikel.',
             aksi: TextButton(
               onPressed: _muatUlang,
               child: const Text('Coba lagi'),
@@ -418,90 +305,34 @@ class _ArticlePageState extends State<ArticlePage> {
         }
 
         final query = _searchQuery.trim().toLowerCase();
-        // Tab Artikel hanya memuat artikel perbaikan dari Dishub dan berita
-        // web/Google News. Artikel manual dan laporan warga mentah disaring.
-        final dishub = feed.dishub
-            .where((a) => a.tag == 'Perbaikan')
-            .where((a) => _cocok(a, query))
-            .toList();
-        final berita = feed.berita.where((a) => _cocok(a, query)).toList();
+        // Semua artikel yang dipublikasikan backend Dishub ditampilkan,
+        // bukan hanya artikel bertag Perbaikan.
+        final hasil = artikel.where((a) => _cocok(a, query)).toList();
 
-        if (dishub.isEmpty && berita.isEmpty) {
+        if (hasil.isEmpty) {
           return _pesanKosong(
             query.isNotEmpty
-                ? 'Tidak ada berita dengan kata kunci "$_searchQuery".'
-                : 'Belum ada berita untuk kategori ini.',
+                ? 'Tidak ada artikel dengan kata kunci "$_searchQuery".'
+                : _selectedCategory != 'Semua'
+                ? 'Belum ada artikel untuk kategori $_selectedCategory.'
+                : 'Belum ada artikel yang dipublikasikan Dishub.',
           );
         }
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (feed.beritaOffline) ...[
-              _infoOffline(),
-              const SizedBox(height: 14),
-            ],
-            if (dishub.isNotEmpty) ...[
-              _sectionHeader(
-                icon: Icons.verified_outlined,
-                title: 'Artikel Perbaikan Dishub',
-                subtitle: 'Hasil perbaikan dari laporan warga yang sudah selesai',
-                jumlah: dishub.length,
-              ),
-              const SizedBox(height: 10),
-              for (final a in dishub) _buildArticleCard(a),
-              const SizedBox(height: 10),
-            ],
-            if (berita.isNotEmpty) ...[
-              _sectionHeader(
-                icon: Icons.public_outlined,
-                title: 'Kabar Indramayu',
-                subtitle: 'Kriminalitas & penerangan jalan dari media',
-                jumlah: berita.length,
-              ),
-              const SizedBox(height: 10),
-              for (final a in berita) _buildArticleCard(a),
-            ],
+            _sectionHeader(
+              icon: Icons.verified_outlined,
+              title: 'Artikel Dishub',
+              subtitle: 'Artikel yang dipublikasikan Dishub Indramayu',
+              jumlah: hasil.length,
+            ),
+            const SizedBox(height: 10),
+            for (final a in hasil) _buildArticleCard(a),
           ],
         );
       },
-    );
-  }
-
-  Widget _infoOffline() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceAlt,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.wifi_off_rounded, size: 18, color: AppColors.muted),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Berita terbaru belum bisa dimuat. Menampilkan contoh berita.',
-              style: GoogleFonts.poppins(
-                fontSize: 11,
-                color: AppColors.muted,
-                height: 1.35,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: _muatUlang,
-            child: Text(
-              'Muat ulang',
-              style: GoogleFonts.poppins(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -565,7 +396,7 @@ class _ArticlePageState extends State<ArticlePage> {
                 color: AppColors.muted,
               ),
             ),
-            if (aksi != null) aksi,
+            ?aksi,
           ],
         ),
       ),
@@ -590,7 +421,7 @@ class _ArticlePageState extends State<ArticlePage> {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
-          onTap: () => _bukaDetail(article),
+          onTap: () => tampilkanDetailArtikel(context, article),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(
@@ -681,183 +512,6 @@ class _ArticlePageState extends State<ArticlePage> {
           ),
         ),
       ),
-    );
-  }
-
-  Future<void> _bukaDetail(ArticleModel article) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => ThemeRebuild(
-        child: Container(
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 42,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.border,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: article.tagColor.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        article.tag,
-                        style: GoogleFonts.poppins(
-                          color: article.tagColor,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      article.title,
-                      style: GoogleFonts.poppins(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                        height: 1.3,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${article.source} • ${article.time}',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    if (article.gambarSebelum != null ||
-                        article.gambar != null) ...[
-                      const SizedBox(height: 14),
-                      if (article.gambarSebelum != null &&
-                          article.gambar != null)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: _fotoArtikel(
-                                article.gambarSebelum!,
-                                'Sebelum',
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: _fotoArtikel(article.gambar!, 'Sesudah'),
-                            ),
-                          ],
-                        )
-                      else
-                        _fotoArtikel(
-                          article.gambarSebelum ?? article.gambar!,
-                          article.gambarSebelum != null ? 'Sebelum' : 'Sesudah',
-                        ),
-                    ],
-                    const SizedBox(height: 14),
-                    Text(
-                      article.description,
-                      style: GoogleFonts.poppins(
-                        fontSize: 12.5,
-                        color: AppColors.ink,
-                        height: 1.55,
-                      ),
-                    ),
-                    if (article.url != null && article.url!.isNotEmpty) ...[
-                      const SizedBox(height: 18),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 46,
-                        child: ElevatedButton.icon(
-                          onPressed: () async {
-                            final ok = await launchUrl(
-                              Uri.parse(article.url!),
-                              mode: LaunchMode.externalApplication,
-                            );
-                            if (!ok && ctx.mounted) {
-                              ScaffoldMessenger.of(ctx).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Tidak bisa membuka tautan berita.',
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                          label: Text(
-                            article.source.trim().isEmpty
-                                ? 'Buka tautan'
-                                : 'Baca di ${article.source}',
-                            style: GoogleFonts.poppins(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.brandFill,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _fotoArtikel(String src, String label) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: GoogleFonts.poppins(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: AppColors.muted,
-          ),
-        ),
-        const SizedBox(height: 4),
-        SafeImage(
-          src: src,
-          width: double.infinity,
-          height: 150,
-          fit: BoxFit.cover,
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ],
     );
   }
 
