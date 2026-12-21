@@ -37,6 +37,7 @@ class GoogleRecaptchaView extends StatefulWidget {
 class GoogleRecaptchaState extends State<GoogleRecaptchaView> {
   WebViewController? _controller;
   bool _unsupported = false;
+  double? _tinggiAdaptif;
 
   bool get _supported =>
       !kIsWeb &&
@@ -111,6 +112,15 @@ class GoogleRecaptchaState extends State<GoogleRecaptchaView> {
           widget.onError(
             'Terjadi kesalahan pada widget Google reCAPTCHA. Silakan coba lagi.',
           );
+        case 'height':
+          final tinggi = double.tryParse(data['height']?.toString() ?? '');
+          if (tinggi != null && mounted) {
+            final batasAtas = MediaQuery.of(context).size.height * 0.8;
+            final baru = tinggi.clamp(widget.height, batasAtas).toDouble();
+            if (_tinggiAdaptif == null || (baru - _tinggiAdaptif!).abs() > 1) {
+              setState(() => _tinggiAdaptif = baru);
+            }
+          }
       }
     } catch (_) {
       // Abaikan pesan yang bukan JSON dari halaman captcha.
@@ -129,6 +139,9 @@ class GoogleRecaptchaState extends State<GoogleRecaptchaView> {
           if (window.grecaptcha && typeof grecaptcha.reset === 'function') {
             grecaptcha.reset();
           }
+          if (typeof petengUkur === 'function') {
+            setTimeout(petengUkur, 150);
+          }
         } catch (e) {}
       ''');
     } catch (_) {
@@ -144,26 +157,32 @@ class GoogleRecaptchaState extends State<GoogleRecaptchaView> {
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   html, body {
     margin: 0;
     padding: 0;
     background: transparent;
-    height: 100%;
+    width: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
+  #captcha-host {
+    position: relative;
+    width: 100%;
+    min-height: 78px;
   }
   .g-recaptcha {
-    transform: scale(0.92);
-    transform-origin: center;
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: top left;
   }
 </style>
 <script>
+  var petengTinggiTerakhir = 0;
+
   function petengSend(payload) {
     try { CaptchaChannel.postMessage(JSON.stringify(payload)); } catch (e) {}
   }
@@ -176,15 +195,51 @@ class GoogleRecaptchaState extends State<GoogleRecaptchaView> {
   function petengRecaptchaError() {
     petengSend({ type: 'error' });
   }
+
+  // Menyesuaikan lebar iframe reCAPTCHA (checkbox 304px atau tantangan gambar
+  // yang lebih lebar) dengan lebar layar, lalu melaporkan tinggi hasil
+  // skalanya ke Flutter supaya WebView tidak memotong tantangan.
+  function petengUkur() {
+    var el = document.querySelector('.g-recaptcha');
+    var host = document.getElementById('captcha-host');
+    if (!el || !host) return;
+
+    var iframe = el.querySelector('iframe');
+    var lebarAsli = (iframe && iframe.offsetWidth) || el.offsetWidth || 0;
+    var tinggiAsli = (iframe && iframe.offsetHeight) || el.offsetHeight || 0;
+    if (!lebarAsli || !tinggiAsli) return;
+
+    var lebarLayar = document.documentElement.clientWidth || window.innerWidth;
+    var skala = Math.min(1, lebarLayar / lebarAsli);
+    var tinggiTampil = Math.ceil(tinggiAsli * skala);
+
+    el.style.transform = 'scale(' + skala + ')';
+    el.style.left = Math.max(0, (lebarLayar - lebarAsli * skala) / 2) + 'px';
+    host.style.height = tinggiTampil + 'px';
+
+    if (tinggiTampil !== petengTinggiTerakhir) {
+      petengTinggiTerakhir = tinggiTampil;
+      petengSend({ type: 'height', height: tinggiTampil });
+    }
+  }
+
+  window.addEventListener('resize', petengUkur);
+  window.addEventListener('orientationchange', function () {
+    setTimeout(petengUkur, 200);
+  });
+  // Google mengubah ukuran iframe saat tantangan gambar dibuka/ditutup.
+  setInterval(petengUkur, 250);
 </script>
 <script src="https://www.google.com/recaptcha/api.js?hl=id" async defer></script>
 </head>
 <body>
-  <div class="g-recaptcha"
-       data-sitekey="$siteKey"
-       data-callback="petengRecaptchaSuccess"
-       data-expired-callback="petengRecaptchaExpired"
-       data-error-callback="petengRecaptchaError"></div>
+  <div id="captcha-host">
+    <div class="g-recaptcha"
+         data-sitekey="$siteKey"
+         data-callback="petengRecaptchaSuccess"
+         data-expired-callback="petengRecaptchaExpired"
+         data-error-callback="petengRecaptchaError"></div>
+  </div>
 </body>
 </html>
 ''';
@@ -205,7 +260,7 @@ class GoogleRecaptchaState extends State<GoogleRecaptchaView> {
     }
 
     return SizedBox(
-      height: widget.height,
+      height: _tinggiAdaptif ?? widget.height,
       width: double.infinity,
       child: _controller == null
           ? Center(
