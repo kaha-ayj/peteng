@@ -47,6 +47,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       if (!mounted) return;
       NotifikasiStore.muat();
       PushNotifikasi.bukaTertunda();
+      // Daftarkan ulang token FCM untuk sesi yang sudah tersimpan (auto-login)
+      // supaya notifikasi status laporan dan artikel tetap sampai.
+      PushNotifikasi.sinkronToken();
     });
   }
 
